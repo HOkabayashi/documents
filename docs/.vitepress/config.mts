@@ -1,4 +1,5 @@
 import { defineConfig, type DefaultTheme } from 'vitepress'
+import footnote from 'markdown-it-footnote'
 import { cpSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 
@@ -65,7 +66,8 @@ export default defineConfig({
   // LaTeX から作ったページ（foo.tex.md）は /foo で開けるようにする
   rewrites: (id) => id.replace(/\.tex\.md$/, '.md'),
   // $...$ と $$...$$ の数式（LaTeX ページの式番号は scripts/tex.lua が振る）
-  markdown: { math: true },
+  // 脚注（LaTeX の \footnote）は markdown-it-footnote で表示する
+  markdown: { math: true, config: (md) => { md.use(footnote) } },
   buildEnd: (site) => copyAssets(site.srcDir, site.outDir),
   themeConfig: {
     nav: topics.map((t) => ({ text: t.text, link: `/${t.dir}/`, activeMatch: `/${t.dir}/` })),
