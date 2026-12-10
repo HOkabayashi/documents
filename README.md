@@ -12,7 +12,7 @@ Website: https://hokabayashi.github.io/documents/
 
 ## How to edit
 
-- Pages are Markdown files under `docs/<topic>/`. PDFs and images go in `docs/public/<topic>/`.
+- Pages are Markdown files under `docs/<topic>/`. PDFs and images can sit next to the pages in `docs/<topic>/`; link them as `./file.pdf`.
 - Add a new page to the sidebar in `docs/.vitepress/config.mts`.
 - Preview locally: `npm install` then `npm run docs:dev`.
 - Pushing to `main` builds and publishes the site with GitHub Actions.

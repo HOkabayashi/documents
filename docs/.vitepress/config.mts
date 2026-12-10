@@ -1,4 +1,17 @@
 import { defineConfig } from 'vitepress'
+import { cpSync, readdirSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+
+// docs/<トピック>/ に置いた PDF や画像を、同じ場所のままサイトにコピーする
+const ASSET = /\.(pdf|png|jpe?g|gif|svg|webp|mp4|zip|txt|py|jl|m)$/i
+function copyAssets(srcDir: string, outDir: string, dir = srcDir) {
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith('.') || name === 'public') continue
+    const p = join(dir, name)
+    if (statSync(p).isDirectory()) copyAssets(srcDir, outDir, p)
+    else if (ASSET.test(name)) cpSync(p, join(outDir, relative(srcDir, p)))
+  }
+}
 
 // 公開先は https://hokabayashi.github.io/documents/ なので base は '/documents/'
 export default defineConfig({
@@ -9,6 +22,7 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   markdown: { math: true },
+  buildEnd: (site) => copyAssets(site.srcDir, site.outDir),
   themeConfig: {
     // 上のメニュー：トピック間の移動
     nav: [

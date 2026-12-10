@@ -4,7 +4,7 @@ Particle-in-cell methods for plasma physics. Learning materials for plasma PIC s
 
 ## 資料
 
-- [PIC 解説（日本語, PDF）](/pic/pic_ja.pdf)
+- [PIC 解説（日本語, PDF）](./pic_ja.pdf){target="_blank"}
 
 ## 例：Boris 法
 
