@@ -3,12 +3,13 @@
 -- * 式番号：\label の付いた式（tex2md.mjs が番号付きの式すべてに \label を補う）に
 --   (節.小節.番号) を振る。LaTeX の \numberwithin{equation}{subsection} と同じ形
 -- * 定義・補題など（\newtheorem の環境）：Def. 節.小節.番号 を振り、VitePress の囲み（::: info など）にする
+-- * 見出しに 2, 2.1, 2.1.1 と番号を付ける
 -- * \eqref / \ref をその番号に置き換える
 -- * 文の途中にある別行立ての数式を独立した段落にする（VitePress で数式として表示されるように）
 
 local label = {}     -- label → 番号の文字列
 local seclevel       -- \section の見出しレベル
-local sec, sub = 0, 0
+local sec, sub, subsub = 0, 0, 0
 local eq, thm = 0, 0
 
 -- 環境のクラス → VitePress の囲みの種類
@@ -129,8 +130,16 @@ function Pandoc(doc)
   for _, b in ipairs(doc.blocks) do
     if b.t == 'Header' then
       if not b.classes:includes('unnumbered') then
-        if b.level == seclevel then sec, sub, eq, thm = sec + 1, 0, 0, 0
-        elseif b.level == seclevel + 1 then sub, eq, thm = sub + 1, 0, 0 end
+        local num
+        if b.level == seclevel then sec, sub, subsub, eq, thm = sec + 1, 0, 0, 0, 0; num = tostring(sec)
+        elseif b.level == seclevel + 1 then sub, subsub, eq, thm = sub + 1, 0, 0, 0; num = sec .. '.' .. sub
+        elseif b.level == seclevel + 2 then subsub = subsub + 1; num = sec .. '.' .. sub .. '.' .. subsub end
+        -- 見出しに PDF と同じ番号を付ける（例：2.1 時間発展方程式）
+        if num then
+          b.content:insert(1, pandoc.Space())
+          b.content:insert(1, pandoc.Str(num))
+          if b.identifier ~= '' then label[b.identifier] = num end
+        end
       end
       blocks:insert(b)
     else

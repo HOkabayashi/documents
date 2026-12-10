@@ -23,24 +23,25 @@ function titleOf(file: string) {
   )
 }
 
-// サイドバーはフォルダの中身から自動で作る（index.md が先頭、あとはファイル名順）
-// 並び順を決めたいときはファイル名の先頭に 01-, 02- … を付ける
+// サイドバーはフォルダの中身から自動で作る
+//   * Markdown のページ（*.md）：「概要」（index.md）の後にファイル名順。並び順は 01-, 02- … で決める
+//   * LaTeX の資料（*.tex）：scripts/tex2md.mjs が節ごとのページと _sidebar.json を作る。資料ごとに 1 つのまとまりになる
 function sidebarOf(dir: string, text: string): DefaultTheme.SidebarItem[] {
   const full = join(docs, dir)
-  const files = existsSync(full)
-    ? readdirSync(full).filter((f) => f.endsWith('.md') && f !== 'index.md').sort()
-    : []
+  const names = existsSync(full) ? readdirSync(full).sort() : []
+  const pages = names.filter((f) => f.endsWith('.md') && f !== 'index.md')
+  const texDocs = names
+    .filter((f) => f.endsWith('.tex.d') && existsSync(join(full, f, '_sidebar.json')))
+    .map((f) => JSON.parse(readFileSync(join(full, f, '_sidebar.json'), 'utf8')))
   return [
     {
       text,
       items: [
         { text: '概要', link: `/${dir}/` },
-        ...files.map((f) => ({
-          text: titleOf(join(full, f)),
-          link: `/${dir}/${f.replace(/(\.tex)?\.md$/, '')}`,
-        })),
+        ...pages.map((f) => ({ text: titleOf(join(full, f)), link: `/${dir}/${f.replace(/\.md$/, '')}` })),
       ],
     },
+    ...texDocs,
   ]
 }
 
@@ -63,8 +64,8 @@ export default defineConfig({
   description: 'Learning materials on plasma physics and mathematics',
   cleanUrls: true,
   lastUpdated: true,
-  // LaTeX から作ったページ（foo.tex.md）は /foo で開けるようにする
-  rewrites: (id) => id.replace(/\.tex\.md$/, '.md'),
+  // LaTeX から作ったページ（pic/pic_ja.tex.d/2.md）は /pic/pic_ja/2 で開けるようにする
+  rewrites: (id) => id.replace(/\.tex\.d\//, '/'),
   // $...$ と $$...$$ の数式（LaTeX ページの式番号は scripts/tex.lua が振る）
   // 脚注（LaTeX の \footnote）は markdown-it-footnote で表示する
   markdown: { math: true, config: (md) => { md.use(footnote) } },

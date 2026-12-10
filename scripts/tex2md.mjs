@@ -1,6 +1,10 @@
-// docs/ 以下の *.tex を pandoc で Markdown（*.tex.md）に変換する。
-// 生成された *.tex.md は .gitignore 済みで、URL では .tex.md → .md に書き換わる（config.mts の rewrites）。
-// 先頭が _ のファイル（\input で読み込む部品など）は単独のページにしない。
+// docs/ 以下の *.tex を pandoc で Markdown に変換し、\section ごとに 1 ページにする。
+//   docs/pic/pic_ja.tex → docs/pic/pic_ja.tex.d/index.md（表紙と目次）, 1.md, 2.md, …, references.md
+//                         docs/pic/pic_ja.tex.d/_sidebar.json（サイドバー。config.mts が読む）
+// URL では pic_ja.tex.d → pic_ja に書き換わる（config.mts の rewrites）：/pic/pic_ja/2
+// 生成物は .gitignore 済み。先頭が _ の .tex ファイル（\input で読み込む部品など）はページにしない。
+// 番号付きの節が後に続く \section*{…}（例：「数学ノート」）は、それ以降の節をまとめるサイドバーの見出しになる。
+// 式・定義の番号は文書全体で振るので、別のページの式を参照しても PDF と同じ番号になる。
 //
 // pandoc に渡す前に、LaTeX のソースを少しだけ整える（元の .tex ファイルは変更しない）：
 //   * \if0 … \fi で外してある部分を除く
@@ -8,7 +12,7 @@
 //   * 番号付きの数式（equation, align, gather, multline）の各行に \label を補い、PDF と同じ番号を振れるようにする
 //   * \cite{...} を [1] のような番号にし、thebibliography を「参考文献」の節にする
 import { execFileSync } from 'node:child_process'
-import { readdirSync, statSync, readFileSync } from 'node:fs'
+import { readdirSync, statSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
@@ -132,18 +136,85 @@ function prepare(src) {
   return { src, title }
 }
 
+// pandoc の AST（JSON）の inline の並びを文字列にする
+function text(x) {
+  if (Array.isArray(x)) return x.map(text).join('')
+  if (!x || typeof x !== 'object') return ''
+  switch (x.t) {
+    case 'Str': return x.c
+    case 'Space': case 'SoftBreak': case 'LineBreak': return ' '
+    case 'Math': return `$${x.c[1]}$`
+    case 'Code': return x.c[1]
+    case 'Note': return ''
+    default: return text(x.c)
+  }
+}
+
+const pandoc = (args, input, cwd) =>
+  execFileSync('pandoc', args, { cwd, input, maxBuffer: 64 << 20 }).toString()
+
+const frontmatter = (title) => `---\ntitle: ${JSON.stringify(title)}\n---\n\n`
+
 for (const tex of walk(docs)) {
-  const out = tex.replace(/\.tex$/, '.tex.md')
-  const { src, title } = prepare(readFileSync(tex, 'utf8'))
-  const args = [
-    '-f', 'latex', '-t', 'commonmark_x-raw_html',
-    '-s', '--template', join(root, 'scripts/tex.md'),
-    '--lua-filter', join(root, 'scripts/tex.lua'),
-    '--shift-heading-level-by=1', '--wrap=none',
-    '-M', `texsource=${tex.slice(docs.length + 1)}`,
-    '-o', out,
-  ]
-  args.push('-M', `fallbacktitle=${title ?? basename(tex, '.tex')}`)
-  execFileSync('pandoc', args, { cwd: dirname(tex), input: src, stdio: ['pipe', 'inherit', 'inherit'] })
-  console.log(`tex2md: ${tex.slice(root.length + 1)} → ${out.slice(root.length + 1)}`)
+  const rel = tex.slice(docs.length + 1)                // 例：pic/pic_ja.tex
+  const url = '/' + rel.replace(/\.tex$/, '')           // 例：/pic/pic_ja
+  const out = tex.replace(/\.tex$/, '.tex.d')
+  const note = `<!-- このページは docs/${rel} から自動生成されます。編集は .tex ファイルの方へ -->\n\n`
+  const { src, title: fallback } = prepare(readFileSync(tex, 'utf8'))
+
+  // 1. LaTeX → AST。式番号などは文書全体で振る
+  const ast = JSON.parse(pandoc(
+    ['-f', 'latex', '-t', 'json', '--lua-filter', join(root, 'scripts/tex.lua')], src, dirname(tex)))
+  const title = (ast.meta.title && text(ast.meta.title)) || fallback || basename(tex, '.tex')
+
+  // 2. 一番上の見出し（\section）で分ける
+  const headers = ast.blocks.filter((b) => b.t === 'Header').map((b) => b.c[0])
+  const top = headers.length ? Math.min(...headers) : 1
+  const intro = []
+  const sections = []
+  for (const b of ast.blocks) {
+    if (b.t === 'Header' && b.c[0] === top) sections.push({ header: b, blocks: [] })
+    else (sections.at(-1)?.blocks ?? intro).push(b)
+  }
+
+  // 3. 1 節ずつ Markdown のページにする（節の見出しが # になる）
+  const md = (blocks) => pandoc(
+    ['-f', 'json', '-t', 'commonmark_x-raw_html', '--wrap=none', `--shift-heading-level-by=${1 - top}`],
+    JSON.stringify({ ...ast, meta: {}, blocks }))
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out)
+  const sidebar = []
+  let group = sidebar
+  let extra = 0
+  const isUnnumbered = (s) => s?.header.c[1][1].includes('unnumbered')
+  sections.forEach((s, k) => {
+    const heading = text(s.header.c[2])
+    const unnumbered = isUnnumbered(s)
+    const slug = !unnumbered ? heading.split(' ')[0] : heading === '参考文献' ? 'references' : `part-${++extra}`
+    const link = `${url}/${slug}`
+    if (s.blocks.length || !unnumbered) {
+      writeFileSync(join(out, `${slug}.md`), frontmatter(heading) + note + md([s.header, ...s.blocks]))
+    }
+    if (unnumbered && sections[k + 1] && !isUnnumbered(sections[k + 1])) {
+      // 例：\section*{数学ノート} の後に番号付きの節が続く → それらをまとめるサイドバーの見出し
+      const g = { text: heading, collapsed: false, items: [] }
+      if (s.blocks.length) g.link = link
+      sidebar.push(g)
+      group = g.items
+      return
+    }
+    if (unnumbered) group = sidebar               // 参考文献などはグループの外に置く
+    group.push({ text: heading, link })
+  })
+
+  // 4. 表紙：タイトル、最初の \section より前の文章、目次
+  const toc = (items, indent = '') => items.map((i) => i.items
+    ? `${indent}- ${i.link ? `[**${i.text}**](${i.link})` : `**${i.text}**`}\n${toc(i.items, indent + '  ')}`
+    : `${indent}- [${i.text}](${i.link})`).join('\n')
+  writeFileSync(join(out, 'index.md'),
+    frontmatter(title) + note + `# ${title}\n\n` + (intro.length ? md(intro) + '\n' : '') +
+    `## 目次\n\n${toc(sidebar)}\n`)
+  writeFileSync(join(out, '_sidebar.json'),
+    JSON.stringify({ text: title, link: `${url}/`, collapsed: false, items: sidebar }, null, 2) + '\n')
+  console.log(`tex2md: docs/${rel} → docs/${rel}.d/ (${sections.length} 節)`)
 }
