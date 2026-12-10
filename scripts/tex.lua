@@ -148,5 +148,18 @@ function Pandoc(doc)
   end
   doc.blocks = blocks
   doc = doc:walk({ Link = ref, Span = span })
+  -- 残った Div（証明など）は囲まずに中身だけを出す。証明の最後には PDF と同じく □ を付ける
+  doc = doc:walk({ Div = function(d)
+    if d.classes:includes('proof') then
+      local last = d.content[#d.content]
+      if last and last.t == 'Para' then
+        last.content:insert(pandoc.Space())
+        last.content:insert(pandoc.Str('□'))
+      else
+        d.content:insert(pandoc.Para({ pandoc.Str('□') }))
+      end
+    end
+    return d.content
+  end })
   return doc:walk({ Para = split })
 end
