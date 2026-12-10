@@ -336,10 +336,10 @@ Vlasovシミュレーションでは、位相空間に各点の場をそれぞ�
 Boris 法は優れた長時間安定性を持っている\cite{Stoltz:2002} (他の保存性？)。しかし、その理由がはっきりと述べられたのは比較的最近である\cite{Qin:2013}。Boris 法は、相空間の体積を保存するが、シンプレクティックではない。
 
 \subsection{Liouville 方程式}
-$\bm{\Gamma}$ を(6N次元)相空間上の一点としよう。すなわち、$\bm{\Gamma}$によって、対象の系に存在する全粒子の状態が定まるわけである。このとき、$\rho(\bm{\Gamma}, t)$ が相空間の微小体積$d \bm{\Gamma} = d \mathbf{q} d \mathbf{p}$に見つかる確率とすれば\footnote{これを古典力学的な分布関数と呼ぶ。}、
+$\mathbf{\Gamma}$ を(6N次元)相空間上の一点としよう。すなわち、$\mathbf{\Gamma}$によって、対象の系に存在する全粒子の状態が定まるわけである。このとき、$\rho(\mathbf{\Gamma}, t)$ が相空間の微小体積$d \mathbf{\Gamma} = d \mathbf{q} d \mathbf{p}$に見つかる確率とすれば\footnote{これを古典力学的な分布関数と呼ぶ。}、
 
 \begin{equation}
-    \int \rho d \bm{\Gamma} = \int \rho d \mathbf{q} d \mathbf{p} = 1
+    \int \rho d \mathbf{\Gamma} = \int \rho d \mathbf{q} d \mathbf{p} = 1
 \end{equation}
 が成り立つ。また、この確率は相空間上での連続の方程式(湧き出し・消滅がない)を満たす。
 
@@ -486,7 +486,7 @@ $ とすると、満たすべき条件は\footnote{シンプレクティック�
 関数行列 $S$ に対して、Liouville の定理で考えた相空間の微小体積の変化は
 
 \begin{equation}
-    d \bm{\Gamma}_{k+1} = |\det S| d \bm{\Gamma}_{k}
+    d \mathbf{\Gamma}_{k+1} = |\det S| d \mathbf{\Gamma}_{k}
 \end{equation}
 で与えられる。この場合、
 
