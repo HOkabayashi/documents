@@ -1,0 +1,1306 @@
+% \documentclass[dvipdfmx,11pt]{jsreport}
+\documentclass[dvipdfmx,11pt,titlepage]{jarticle}
+\usepackage{titlesec}
+\usepackage{bm}
+\usepackage{subcaption}
+\usepackage{amsmath}
+\usepackage{mathrsfs}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{array}
+\usepackage{color}
+\usepackage{xcolor}
+\usepackage{ulem}
+\usepackage[hiresbb]{graphicx}
+\usepackage[top=22mm, bottom=25mm, left=22mm, right=22mm, includefoot]{geometry}
+\usepackage{setspace}
+\usepackage{physics}
+\usepackage{mathtools}
+\usepackage{ascmac}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric}
+\usetikzlibrary {shapes.misc}
+\usetikzlibrary{arrows.meta}
+\usetikzlibrary{decorations.markings, calc}
+\usepackage{pgfplots}
+\usepackage{cancel}     % 数式のキャンセル表記
+\usepackage{here}       % 図などの強制配置用
+\usepackage{fancyhdr}   % ヘッダー・フッターの様式
+\usepackage{mhchem}     % 化学式用
+\usepackage{tcolorbox}  % カラーボックス
+
+% ハイパーリンク関係の設定
+\usepackage[dvipdfmx]{hyperref}
+\usepackage{pxjahyper}
+% \hypersetup{colorlinks=true, linkcolor=[HTML]{1050aa}, citecolor = purple}
+\hypersetup{
+    colorlinks=true,
+    citecolor=black,
+    linkcolor=black,
+    urlcolor=black,
+}
+
+% ### setting for title ###
+% section
+\titleformat{\section}
+  {\normalfont\Huge\bfseries}
+  {\thesection}{1em}{}
+
+% ここが重要：余白指定
+\titlespacing*{\section}
+  {0pt}      % 左インデント
+  {6ex}    % 見出しの上の余白
+  {4ex}    % 見出しの下の余白
+
+% subsection
+\titleformat{\subsection}
+  {\normalfont\Large\bfseries}
+  {\thesubsection}{1em}{}
+
+% subsubsection
+\titleformat{\subsubsection}
+  {\normalfont\large\bfseries}
+  {\thesubsubsection}{1em}{}
+
+% paragraph
+\titleformat{\paragraph}
+  {\normalfont\large\bfseries}
+  {\thesubsubsection}{1em}{}
+
+\numberwithin{equation}{subsection}
+\numberwithin{figure}{section}
+\numberwithin{table}{section}
+% or ### \numberwithin{equation}{section} ###
+\makeatletter
+% \newcommand{\tblcaption}[1]{\def\@captype{table}\caption{#1}}
+\makeatother
+
+% displayスタイルを数式のデフォルトにする
+\everymath{\displaystyle}
+% キャンセルの表示を赤色に
+\renewcommand{\CancelColor}{\color{red}}
+
+% 定義のスタイル設定
+\theoremstyle{definition} % 本文がイボット（斜体）にならないスタイル
+\newtheorem{def.}{Def.}[subsection] % セクションごとに番号を振る場合
+\newtheorem{lemma}[def.]{Lem.}
+% \newtheorem{prf}[def.]{Pf.} ??
+\newtheorem{remark}[def.]{Rem.}
+\newtheorem{example}[def.]{Ex.}
+\newtheorem{observation}[def.]{Obs.}
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    \vspace*{24mm}
+    {\LARGE 覚書\par}
+    \vspace{38mm}
+    {\Huge Particle in Cells mothods for plasma physics\par}
+    \vspace{5mm}
+    {\LARGE プラズマPICシミュレーションについて\par}
+    \vspace{54mm}
+    {\Large マックスプランク研究所\par}
+    \vspace{8mm}
+    {\Large 岡林秀明\par}
+    \vspace{20mm}
+    %{\Large Supervisor\par}
+    %\vspace{4mm}
+    %{\Large Prof. Akihiro Ishizawa\par}
+    \vspace{10mm}
+    {\Large Date\par}
+    \vspace{4mm}
+    {\Large 2nd October R8.}
+\end{titlepage}
+
+\clearpage
+
+% ### 目次 ###
+\setcounter{tocdepth}{3}
+\tableofcontents
+
+% ### ヘッダー・フッター用 ##################
+\pagestyle{fancy}
+\lhead{\rightmark}
+\cfoot{\thepage}
+\setlength{\headheight}{16pt}
+% \renewcommand{\chaptermark}[1]{\markboth{第\ \normalfont\thechapter\ 章~#1}{}}
+\renewcommand{\sectionmark}[1]{\markright{\thesection #1}{}}
+%##########################################
+
+\thispagestyle{fancy}
+
+\clearpage
+
+\section{前書き}
+プラズマの運動をシミュレーションしようとする試みは、最初期のものでは1950年代に遡る\cite{Buneman:1959, Dawson:1962}。現在のPICシミュレーションは Boris\cite{Boris:1970}、Yee\cite{Yee:1966} らによってその基礎が作られ、計算機の発展に伴うVlasovシミュレーションの登場まで、プラズマ物理学を支えてきた。現在でも、長時間計算における安定性や、構造保存型と呼ばれるスキームの登場により、Vlasovモデルとは異なる利点を持つシミュレーション結果を提供している。以降本稿において、Eulerianではなく、Vlasovシミュレーションと呼ぶ。本稿は筆者なりに学習したPICコードアルゴリズムの概要であり、適宜原論文などを参照されたい。
+
+\section{アルゴリズム}
+\subsection{時間発展方程式}
+電場$\mathbf{E}$および磁場$\mathbf{B}$が存在するとき、ある粒子 $p$ (質量$m_{p}$、電荷$q_{p}$)の位置 $\mathbf{x}_p$ および 速度 $\mathbf{v}_{p}$ の時間発展(微分方程式)は、差分表現を用いて、
+
+\begin{align}
+    \frac{\mathbf{v}_{p}^{t+\Delta t/2} - \mathbf{v}_{p}^{t-\Delta t/2}}{\Delta t} &= \frac{q_p}{m_p} \Big( \mathbf{E}^{t} + \mathbf{v}_p^{t} \times \mathbf{B}^{t} \Big) \label{eq:fd_v} \\
+    \frac{\mathbf{x}_{p}^{t+\Delta t} - \mathbf{x}_{p}^{t}}{\Delta t} &= \mathbf{v}_{p}^{t+\Delta t/2} \label{eq:fd_x}
+\end{align}
+と書ける。これにマクスウェル方程式がくっつくわけであるが、勘の良い読者は、$\mathbf{v}_{p}^{t}$ が未知であることに気づくであろう。また、詳しくは後述するが、電流密度$\mathbf{J}$は
+
+\begin{equation}
+    \mathbf{J}^{t+\Delta t/2} = \sum_{p} q_{p} \mathbf{v}_{p}^{t+\Delta t/2} \label{eq:current}
+\end{equation}
+と求められる。
+
+\subsection{Buneman-Boris 法}
+\eqref{eq:fd_v} \eqref{eq:fd_x} をうまく解くために、電場と磁場を分離して、計算する手法のことを Buneman-Boris 法 \cite{Boris:1970} という。これは後述の通り、長時間安定性を持つ。
+
+\subsubsection{電場と磁場の分離}
+次のような変数
+\begin{align}
+    \mathbf{v}_{p}^{-} = \mathbf{v}_{p}^{t-\Delta t/2} + \frac{q_{p}}{m_{p}} \frac{\Delta t}{2} \mathbf{E}^{t} \\
+    \mathbf{v}_{p}^{+} = \mathbf{v}_{p}^{t+\Delta t/2} - \frac{q_{p}}{m_{p}} \frac{\Delta t}{2} \mathbf{E}^{t}
+\end{align}
+を用いれば、式 \eqref{eq:fd_v} の電場の部分をなくすことができて、
+\begin{equation}
+    \frac{\mathbf{v}_{p}^{+} - \mathbf{v}_{p}^{-}}{\Delta t} = \frac{q_{p}}{m_{p}} \frac{\mathbf{v}_{p}^{+} + \mathbf{v}_{p}^{-}}{2} \times \mathbf{B}^{t} \label{eq:fd_v_B}
+\end{equation}
+と書き換えられる。これは、$\mathbf{v}_{p}^{t-\Delta t/2}$ から $\mathbf{v}_{p}^{t+\Delta t/2}$ へと変化する間に受ける電場が一定 $(=\mathbf{E}_{p}^{t})$ とすれば、磁場に依る変化を分離できて、$\mathbf{v}_{p}^{-}$ から $\mathbf{v}_{p}^{+}$ へはローレンツ力のみが作用する、ということである。式 \eqref{eq:fd_v_B} と $(\mathbf{v}_{p}^{+} + \mathbf{v}_{p}^{-}) $との内積を取れば、右辺は明らかに $0$ であり、$|\mathbf{v}_{p}^{+} | = | \mathbf{v}_{p}^{-} |$ とわかる\footnote{ローレンツ力は仕事をしない。}。
+
+\begin{equation}
+    \frac{|\mathbf{v}_{p}^{+} - \mathbf{v}_{p}^{-}|}{|\mathbf{v}_{p}^{+} + \mathbf{v}_{p}^{-}|} = \frac{1}{2 |\mathbf{v}_{p}^{t}|} \frac{q_{p} \Delta t |\mathbf{v}_{p}^{t} \times \mathbf{B}^{t} |}{m_{p}}
+\end{equation}
+\textcolor{red}{ここで、$\mathbf{v}_{p}^{+}, \mathbf{v}_{p}^{-}$ の成分について考える。これらが磁場に平行な速度を持つとすると、$|\mathbf{v}_{p}^{+} + \mathbf{v}_{p}^{-}|$のみが磁場に平行な速度を持ってしまって面倒である。ここで、磁場の寄与が磁場に垂直な方向の速度の変化しか与えないことに注意すれば、垂直速度のみを議論さえすれば、その差分が$\mathbf{v}_{p}^{+} + \mathbf{v}_{p}^{-}$に一致すると分かる。}$\mathbf{v}_{p}^{+}$ と $\mathbf{v}_{p}^{-}$ の成す角 $\theta$ として、
+\begin{align}
+    \tan \frac{\theta}{2} = \frac{|\mathbf{v}_{p \perp}^{+} - \mathbf{v}_{p \perp}^{-}|}{|\mathbf{v}_{p \perp}^{+} + \mathbf{v}_{p \perp}^{-}|} = \frac{q_{p} B_{p}^{t} \Delta t}{2 m_{p}} = \frac{\Omega_{p} \Delta t}{2}
+\end{align}
+を得る。ここで、磁場の大きさを $B_{p}^{t}$ とした(あるいは$\mathbf{v}_{p}^{+}$ および $\mathbf{v}_{p}^{-}$ の成す平面に対する磁場の法線成分)。$\Omega_{p}$ は粒子 $p$ のジャイロ周期を表す。
+
+これで十分そうであるが、実際の計算では、$\mathbf{T} = \frac{q}{m} \frac{\Delta t \mathbf{B}_{p}^{t}}{2} = \frac{\mathbf{B}_{p}^{t}}{|\mathbf{B}_{p}^{t}|} \tan \frac{\theta}{2}$ および $\mathbf{S} = \frac{2 \mathbf{T}}{1+\mathbf{T}^{2}}$ を導入して、
+
+\begin{equation}
+\begin{split}
+    \mathbf{v}_{p}^{*} &= \mathbf{v}_{p}^{-} + \mathbf{v}_{p}^{-} \times \mathbf{T}, \\
+    \mathbf{v}_{p}^{+} &= \mathbf{v}_{p}^{-} + \mathbf{v}_{p}^{*} \times \mathbf{S} \label{eq:pic_vxb}
+\end{split}
+\end{equation}
+を解いている。なぜこんな煩雑な計算を挟むのであろうか。
+
+\subsubsection{一様磁場における速度の厳密解}
+一様な磁場$\mathbf{B} = (0,0,B)$ に対して、質量$m$、電荷$q$の粒子が速度$(v_{x}, v_{y}, v_{z})$で運動しているとき\footnote{任意の運動が、ある座標系の取り方によって、このように表現できる。}、運動方程式は、
+\begin{align}
+    m \frac{d v_{x}}{dt} &= q v_{y} B \\
+    m \frac{d v_{y}}{dt} &= - q v_{x} B \\
+    m \frac{d v_{z}}{dt} &= 0
+\end{align}
+と書ける。サイクロトロン周波数$\Omega=\frac{qB}{m}$とすると、初期速度に対して、次の厳密解、
+\begin{align}
+    v_{x} (t) &= v_{x0} \cos (\Omega t) + v_{y0} \sin (\Omega t) \\
+    v_{y} (t) &= - v_{x0} \sin (\Omega t) + v_{y0} \cos (\Omega t) \\
+    v_{z} (t) &= v_{z0}
+\end{align}
+つまるところ、$x-y$平面に対しては、円運動である。
+
+\subsubsection{純粋に回転させる場合}
+$\mathbf{v}^{-}_{p}$ の $\theta$ 回転を考える。$\tan \frac{\theta}{2}$ の値は分かっているため、これを用いて、$\sin \theta, \cos \theta$ を表現しよう\footnote{$\tan \theta$ を求めて、そこから$\sin \theta, \cos \theta$ を求める方法も考えられるが、これでは、$\sin \theta, \cos \theta$ の符号が定まらない。}。
+
+\begin{align}
+    \sin \theta = \frac{2 \tan \frac{\theta}{2}}{1 + \tan^{2} \frac{\theta}{2}} \label{eq:sin_tan/2} \\
+    \cos \theta = \frac{1 - \tan^{2} \frac{\theta}{2}}{1 + \tan^{2} \frac{\theta}{2}} \label{eq:cos_tan/2}
+\end{align}
+これを用いれば、磁場に垂直な成分について、
+
+\begin{equation}
+    \mathbf{v}_{p}^{+} = \mathbf{v}_{p}^{-} \times 
+    \begin{pmatrix}
+        \cos \theta & - \sin \theta \\
+        \sin \theta & \cos \theta
+    \end{pmatrix}
+\end{equation}
+を計算すればよいことが分かる。しかし、実際のシミュレーションにおいて、ある点の磁場に対し、その垂直な速度を毎回取り出すのはどうやら大変そうである。そこで、より一般的に、あるベクトルに対して垂直な$\theta$回転を与える方法を考える。
+
+\subsubsection{実際の計算}
+ロドリゲスの回転公式は、回転前のベクトル$\mathbf{r}$、回転後のベクトル$\mathbf{r}'$、回転面の法線ベクトル$\mathbf{n}$、回転角$\theta$に対して、
+\begin{equation}
+    \mathbf{r}'=\mathbf{r} + ( \mathbf{n} \times \mathbf{r} ) \sin \theta + (1-\cos \theta) {\mathbf{n} \times (\mathbf{n} \times \mathbf{r})} 
+\end{equation}
+の関係を与える。この導出は比較的簡単なので、適宜解説webサイトを参照されたい。いま、$\mathbf{r}=\mathbf{v}_{p}^{-}, \mathbf{r}'=\mathbf{v}_{p}^{+}, \mathbf{n}=-\mathbf{B}_{p}^{t}/|\mathbf{B}_{p}^{t}|=-\mathbf{b}_{p}^{t}$として\footnote{$\theta$が反時計回りに増加する場合、$\mathbf{B}$の向きは左手系でなければならない。}、\eqref{eq:sin_tan/2}および\eqref{eq:cos_tan/2} の表式を用いると、
+\begin{align}
+    \mathbf{v}_{p}^{+} - \mathbf{v}_{p}^{-}
+    &= (-\mathbf{b}) \times \mathbf{v}_{p}^{-} \frac{2 \tan \frac{\theta}{2}}{1 + \tan^{2} \frac{\theta}{2}} + \frac{2 \tan^{2} \frac{\theta}{2}}{1 + \tan^{2} \frac{\theta}{2}} \mathbf{b} \times ( \mathbf{b} \times \mathbf{v}_{p}^{-} ) \notag \\
+    &= \mathbf{v}_{p}^{-} \times \mathbf{b} \frac{2 \tan \frac{\theta}{2}}{1 + \mathbf{T}^{2}} + \frac{2 \tan^{2} \frac{\theta}{2}}{1 + \mathbf{T}^{2}} \mathbf{b} \times ( \mathbf{b} \times \mathbf{v}_{p}^{-} ) \notag \\
+    &= \mathbf{v}_{p}^{-} \times \frac{2 \mathbf{T}}{1 + \mathbf{T}^{2}} + (\mathbf{v}_{p}^{-} \times \mathbf{T}) \times \frac{2 \mathbf{T}}{1 + \mathbf{T}^{2}} \notag \\
+    &= \mathbf{v}_{p}^{-} \times \mathbf{S} + (\mathbf{v}_{p}^{-} \times \mathbf{T}) \times \mathbf{S} 
+\end{align}
+ここで$\mathbf{b}$は単位ベクトルであることを用いた。これは\eqref{eq:pic_vxb}と一致していることが分かる。
+
+\subsection{場の方程式}
+Maxwell 方程式は
+
+\begin{align}
+    \nabla \cdot \mathbf{E} &= \frac{\rho}{\epsilon_{0}} \\
+    \nabla \times \mathbf{E} &= - \frac{\partial \mathbf{B}}{\partial t} \\
+    \nabla \cdot \mathbf{B} &= 0 \\
+    \nabla \times \mathbf{B} &= \mu_{0} \mathbf{J} + \epsilon_{0} \mu_{0} \frac{\partial \mathbf{E}}{\partial t}
+\end{align}
+である。差分表現に直すと、
+
+\begin{align}
+    \frac{\mathbf{B}^{t+\Delta t} - \mathbf{B}^{t}}{\Delta t} &= - \nabla \times \mathbf{E}^{t+\Delta t/2} \\
+    \frac{\mathbf{E}^{t+\Delta t} - \mathbf{E}^{t}}{\Delta t} &= \frac{1}{\epsilon_{0} \mu_{0}} \nabla \times \mathbf{B}^{t+\Delta t/2} - \frac{1}{\epsilon_{0}} \mathbf{J}^{t+\Delta t/2}
+\end{align}
+である。
+
+\subsubsection{ガウスの法則と電場の補正}
+Maxwell 方程式のうち、電場を記述する部分は
+
+\begin{gather}
+    \nabla \cdot \mathbf{E} = \frac{\rho}{\epsilon_{0}} \notag \\
+    \nabla \times \mathbf{B} = \mu_{0} \mathbf{J} + \epsilon_{0} \mu_{0} \frac{\partial \mathbf{E}}{\partial t} \notag
+\end{gather}
+である(再掲)。Poisson方程式を時間偏微分し、電場の時間発展式の発散を取ると、
+
+\begin{gather}
+    \nabla \cdot \frac{\partial \mathbf{E}}{\partial t} = \frac{1}{\epsilon_{0}} \frac{\partial \rho}{\partial t} \notag \\
+    - \nabla \cdot \frac{\partial \mathbf{E}}{\partial t} = \frac{1}{\epsilon_{0}} \nabla \cdot \mathbf{J} \notag
+\end{gather}
+この両式を足すと、
+\begin{gather}
+    \frac{\partial \rho_{c}}{\partial t} + \nabla \cdot \mathbf{J} = 0 \notag \notag \\
+    - \nabla \cdot \frac{\partial \mathbf{E}}{\partial t} = \frac{1}{\epsilon_{0}} \nabla \cdot \mathbf{J} \notag
+\end{gather}
+となり、下の連続の式(あるいは電荷保存則)を得る。実際の計算では、もとの電場の時間発展式と連立して、電場の満たすべきMaxwell方程式と見なされている。
+\begin{gather}
+    \nabla \times \mathbf{B} = \mu_{0} \mathbf{J} + \epsilon_{0} \mu_{0} \frac{\partial \mathbf{E}}{\partial t} \notag \\
+    - \nabla \cdot \frac{\partial \mathbf{E}}{\partial t} = \frac{1}{\epsilon_{0}} \nabla \cdot \mathbf{J} \notag
+\end{gather}
+PICコードでは、超粒子そのものの時間発展を計算するため、電荷保存則は(ある程度)満たされる。ところがPIC法で求めた電荷密度と \eqref{eq:current} を代入しても、連続の式を完全には満たさない。これは、超粒子の形が完璧でないからである。
+
+あるいは、Poisson方程式と磁場の発散が$0$になることは、Maxwell方程式において初期条件でしかない(適切な離散化、境界条件のもとでファラデー則とアンペール則により電磁場が時間発展するのなら、それは常に満たされる)。
+
+\subsubsection{初歩的な問い}
+なぜPIC法では、各粒子位置における場の量を直接計算しないのであろうか。それは、粒子数は格子数の2桁程度大きいからである。粒子数$n$に対して、すべての相互作用の計算量は$n^2$であるが、格子の情報からアクセスすれば、$n$-オーダーであるまた後述するように、各格子における場の量を計算するために必要な付近の粒子数は○○
+
+\subsubsection{Yee格子}
+Vlasovシミュレーションでは、位相空間に各点の場をそれぞれ計算すれば十分であった。PICシミュレーションでは、マクスウェル方程式を空間領域で離散化する必要があるということである。マクスウェル方程式を、カルテシアン座標系で書けば、
+
+\begin{align}
+    - \frac{\partial B_{x}}{\partial t} &= \frac{\partial E_{z}}{\partial y} - \frac{\partial E_{y}}{\partial z} \label{eq:MW_Bx} \\
+    - \frac{\partial B_{y}}{\partial t} &= \frac{\partial E_{x}}{\partial z} - \frac{\partial E_{z}}{\partial x} \\
+    - \frac{\partial B_{z}}{\partial t} &= \frac{\partial E_{y}}{\partial x} - \frac{\partial E_{x}}{\partial y} \\
+    \epsilon_{0} \mu_{0} \frac{\partial E_{x}}{\partial t} &= \frac{\partial B_{z}}{\partial y} - \frac{\partial B_{y}}{\partial z} - \mu_{0} J_{x} \\
+    \epsilon_{0} \mu_{0} \frac{\partial E_{y}}{\partial t} &= \frac{\partial B_{x}}{\partial z} - \frac{\partial B_{z}}{\partial x} - \mu_{0} J_{y} \\
+    \epsilon_{0} \mu_{0} \frac{\partial E_{z}}{\partial t} &= \frac{\partial B_{y}}{\partial x} - \frac{\partial B_{x}}{\partial y} - \mu_{0} J_{z}
+\end{align}
+となる。いま格子点ラベルを $(i,j,k) = (i\Delta x, j \Delta y, k \Delta z)$ とすれば、例えば\eqref{eq:MW_Bx}に対して、
+
+\begin{multline}
+    - \frac{B_x^{t+\Delta t/2} (i,j+\frac{1}{2},k+\frac{1}{2}) - B_x^{t-\Delta t/2} (i,j+\frac{1}{2},k+\frac{1}{2})}{\Delta t} \\
+    = \frac{E_z^{t} (i,j+1,k+\frac{1}{2}) - E_z^{t} (i,j,k+\frac{1}{2})}{\Delta y} - \frac{E_y^{t} (i,j+\frac{1}{2},k+1) - E_y^{t} (i,j+\frac{1}{2},k)}{\Delta z}
+\end{multline}
+ここで時間方向に対して、電場は$t+\Delta t$、磁場は$t+\frac{1}{2} \Delta t$ と離散化した。これは、(どこを半整数格子点としてとるかは置いておいて、)一度 $B_{x}$ の位置を決めてしまえば、それを囲うように設定された $E_{y}, E_{z}$ から偏微分が計算される、と考えた方が分かりやすいであろう。同様に
+
+\begin{multline}
+    \epsilon_{0} \mu_{0} \frac{E_{x}^{t} (i+\frac{1}{2},j,k) - E_{x}^{t-\Delta t} (i+\frac{1}{2},j,k)}{\Delta t} \\
+    = \frac{B_{z}^{t-\Delta t/2} (i+\frac{1}{2},j+\frac{1}{2},k) - B_{z}^{t-\Delta t/2} (i+\frac{1}{2},j-\frac{1}{2},k)}{\Delta y} - \frac{B_{y}^{t-\Delta t/2} (i+\frac{1}{2},j,k+\frac{1}{2}) - B_{y}^{t-\Delta t/2} (i+\frac{1}{2},j,k-\frac{1}{2})}{\Delta z} \\
+    \quad + \mu_{0} J_{x}
+\end{multline}
+
+\subsubsection{磁場の発散}
+このような格子の導入における磁場の発散について考えてみよう。簡単のため2次元において、
+
+\begin{align}
+    B_{x}^{t+\Delta t/2} (i,j+\frac{1}{2}) &= B_{x}^{t-\Delta t/2} (i,j+\frac{1}{2}) - \Delta t \frac{E_z^{t} (i,j+1) - E_z^{t} (i,j)}{\Delta y} \\
+    B_{y}^{t+\Delta t/2} (i+\frac{1}{2},j) &= B_{y}^{t-\Delta t/2} (i+\frac{1}{2},j) + \Delta t \frac{E_z^{t} (i+1,j) - E_z^{t} (i,j)}{\Delta x}
+\end{align}
+が成立するよう時間発展させる。すると、差分化した$\nabla \cdot \mathbf{B}=0$は\footnote{$\frac{1}{\Delta x} B_{x}^{t+\Delta t/2} (i,j+\frac{1}{2}) - B_{x}^{t+\Delta t/2} (i-1,j+\frac{1}{2}) + \frac{1}{\Delta y} B_{x}^{t+\Delta t/2} (i+\frac{1}{2},j) - B_{x}^{t+\Delta t/2} (i+\frac{1}{2},j-1)$ で計算すると、互いの参照しているメッシュ位置が重なっていないことに注意。}、
+
+\begin{align}
+    &\quad \nabla \cdot \mathbf{B}^{t+\Delta t/2} \notag \\
+    &= \frac{B_{x}^{t+\Delta t/2} (i+1,j+\frac{1}{2}) - B_{x}^{t+\Delta t/2} (i,j+\frac{1}{2})}{\Delta x} + \frac{B_{y}^{t+\Delta t/2} (i+\frac{1}{2},j+1) - B_{y}^{t+\Delta t/2} (i+\frac{1}{2},j)}{\Delta y} \notag \\
+    &= \frac{1}{\Delta x} \Big( B_{x}^{t-\Delta t/2} (i+1,j+\frac{1}{2}) - \Delta t \frac{E_z^{t} (i+1,j+1) - E_z^{t} (i+1,j)}{\Delta y} \notag \\
+    &\qquad \qquad - B_{x}^{t-\Delta t/2} (i,j+\frac{1}{2}) - \Delta t \frac{E_z^{t} (i,j+1) - E_z^{t} (i,j)}{\Delta y} \Big) \notag \\
+    &\quad + \frac{1}{\Delta y} \Big( B_{y}^{t-\Delta t/2} (i+\frac{1}{2},j+1) + \Delta t \frac{E_z^{t} (i+1,j+1) - E_z^{t} (i,j+1)}{\Delta x} \notag \\
+    &\qquad \qquad - B_{y}^{t-\Delta t/2} (i+\frac{1}{2},j) + \Delta t \frac{E_z^{t} (i+1,j) - E_z^{t} (i,j)}{\Delta x} \Big) \notag \\
+    &= \frac{ B_{x}^{t-\Delta t/2} (i+1,j+\frac{1}{2}) - B_{x}^{t-\Delta t/2} (i,j+\frac{1}{2}) }{\Delta x} + \frac{ B_{y}^{t-\Delta t/2} (i+\frac{1}{2},j+1) - B_{y}^{t-\Delta t/2} (i+\frac{1}{2},j) }{\Delta y} \notag \\
+    &\quad + \frac{\Delta t}{\Delta x \Delta y} \Big( - E_z^{t} (i+1,j+1) + E_z^{t} (i+1,j) - E_z^{t} (i,j+1) + E_z^{t} (i,j) \notag \\ 
+    &\qquad \qquad \qquad + E_z^{t} (i+1,j+1) - E_z^{t} (i,j+1) + E_z^{t} (i+1,j) - E_z^{t} (i,j) \Big) \notag \\
+    &= \nabla \cdot \mathbf{B}^{t-\Delta t/2}
+\end{align}
+このようになる。すなわち、初期条件(ここでは、磁場は半整数時間を取るが)における磁場の発散が$0$であるならば、このように格子を取って、マクスウェル方程式により磁場を時間発展させる場合、磁場の発散が0になることは常に満たされる。
+
+\subsubsection{電流密度の計算}
+超粒子は格子点を通るとは限らない。そこで、形状関数による、格子点での電流密度の計算が行われる。これは実質的には、超粒子が形(体積)を持つということに相当し、超粒子の幅を広げるとそれより小さいスケールの振動(乱流)は追跡できない。
+
+\subsubsection{Poisson方程式と電荷保存法}
+
+\section{相空間の体積保存}
+Boris 法は優れた長時間安定性を持っている\cite{Stoltz:2002} (他の保存性？)。しかし、その理由がはっきりと述べられたのは比較的最近である\cite{Qin:2013}。Boris 法は、相空間の体積を保存するが、シンプレクティックではない。
+
+\subsection{Liouville 方程式}
+$\bm{\Gamma}$ を(6N次元)相空間上の一点としよう。すなわち、$\bm{\Gamma}$によって、対象の系に存在する全粒子の状態が定まるわけである。このとき、$\rho(\bm{\Gamma}, t)$ が相空間の微小体積$d \bm{\Gamma} = d \mathbf{q} d \mathbf{p}$に見つかる確率とすれば\footnote{これを古典力学的な分布関数と呼ぶ。}、
+
+\begin{equation}
+    \int \rho d \bm{\Gamma} = \int \rho d \mathbf{q} d \mathbf{p} = 1
+\end{equation}
+が成り立つ。また、この確率は相空間上での連続の方程式(湧き出し・消滅がない)を満たす。
+
+\begin{equation}
+    \frac{\partial \rho}{\partial t} + \nabla \cdot (\rho \mathbf{v}) = 0
+\end{equation}
+
+これを、$(\mathbf{q}, \mathbf{p})$ で書き直せば、
+
+\begin{align}
+    \frac{\partial}{\partial t} \rho (\mathbf{q}, \mathbf{p}, t) 
+    &= - \sum_{i} \Big( \frac{\partial (\rho \dot{q}_{i})}{\partial q_{i}} + \frac{\partial (\rho \dot{p}_{i})}{\partial p_{i}} \Big) \\
+    &= - \sum_{i} \Big( \dot{q}_{i} \frac{\partial}{\partial q_{i}} - \dot{p}_{i} \frac{\partial}{\partial p_{i}} \Big) \rho + \rho \sum_{i} \Big( \frac{\partial \dot{q}_{i}}{\partial q_{i}} + \frac{\partial \dot{p}_{i}}{\partial p_{i}} \Big)
+\end{align}
+となる。ハミルトンの運動方程式を代入すれば、最後の項は消えるので、
+
+\begin{equation}
+    \frac{\partial \rho}{\partial t} + \sum_{i} \Big( \dot{q}_{i} \frac{\partial}{\partial q_{i}} + \dot{p}_{i} \frac{\partial}{\partial p_{i}} \Big) \rho = 0 \label{eq:Liouville_eq}
+\end{equation}
+という Liouville 方程式を得る。
+
+\subsubsection{Liouville の定理}
+\eqref{eq:Liouville_eq} に $\rho = 1$ を代入すると、相空間の体積要素が保存するという Liouville の定理を得る。相空間上にある領域を取る。その領域内のすべての点を考えると\footnote{実際にこんなことは不可能であるが。}、すべての異なる点はある異なる系の状態に対応している。これが時間発展すると、それぞれの点が写るわけであるが、そこで新たな領域ができる。その領域の体積はずっと不変である、というのが Liouville の定理である。これは Vlasov モデルで言えば、
+
+\subsubsection{Boris 法}
+Boris 法はシンプレクティックではない。リープフロッグ法では、加速度が速度に依らないからである\footnote{シンプレクティック性には相空間の体積保存性が必要であるが、逆はその限りではない。}。行列
+
+\begin{equation}
+    \hat{\Omega}_{k} = \frac{q \Delta t}{mc}
+    \begin{pmatrix}
+        0          & -B_{k}^{3} & B_{k}^{2} \\
+        B_{k}^{3}  & 0          & -B_{k}^{1} \\
+        -B_{k}^{2} & B_{k}^{1} & 0
+    \end{pmatrix} 
+\end{equation}
+を用いて\footnote{Qin \cite{Qin:2013} の式(9) の $B_{k}^{1}$ の符号は恐らく誤植だが、論文の結論に影響を与えない。}、\eqref{eq:fd_v}のカルテシアン座標系における各成分を書けば、
+
+\begin{equation}
+    (I+\hat{\Omega}_{k}) 
+    \begin{pmatrix}
+        v_{k+1}^{1} \\
+        v_{k+1}^{2} \\
+        v_{k+1}^{3}
+    \end{pmatrix}
+    = (I-\hat{\Omega}_{k}) 
+    \begin{pmatrix}
+        v_{k}^{1} \\
+        v_{k}^{2} \\
+        v_{k}^{3}
+    \end{pmatrix}
+    + \frac{q \Delta t}{m}
+    \begin{pmatrix}
+        E_{k}^{1} \\
+        E_{k}^{2} \\
+        E_{k}^{3}
+    \end{pmatrix} \label{eq:Qin_v_comp}
+\end{equation}
+となる。ここで、$\hat{\Omega}$ のケーリー変換\footnote{ケーリー変換とは、エルミート行列(ここでは実数反対称行列)から回転行列を与える変換である。有体に言えば、速度と磁場の外積を、磁場の方向を軸として速度を回転させる計算に対応させるものである。}を考える。
+
+\begin{equation}
+    R = (I+\hat{\Omega}_{k})^{-1} (I-\hat{\Omega}_{k}) 
+\end{equation}
+これを用いて、\eqref{eq:Qin_v_comp} に $(I+\hat{\Omega}_{k})^{-1}$ を掛ければ、\eqref{eq:fd_x} も併せて、1ステップ写像$\psi_{B}:\mathbf{z}_k = (\mathbf{x}_k, \mathbf{v}_k) \to \mathbf{z}_{k+1} = (\mathbf{x}_{k+1}, \mathbf{v}_{k+1})$ を次のように書ける。
+
+\begin{align}
+    \mathbf{v}_{k+1} &= R \mathbf{v}_{k} + (I+\hat{\Omega})^{-1} \frac{q \Delta t}{m} \\
+    \mathbf{x}_{k+1} &= \mathbf{x}_{k} + R \mathbf{v}_{k} \Delta t + (I+\hat{\Omega}_{k})^{-1} \frac{q \Delta t^{2}}{m} \mathbf{E}_{k}
+\end{align}
+この1ステップ写像の関数行列は、
+
+\begin{equation}
+    \frac{\partial \psi_{B}}{\partial \mathbf{z}_{k}} = 
+    \begin{pmatrix}
+        I + \Delta t \frac{\partial \mathbf{v}_{k+1}}{\partial \mathbf{x}_{k}} & \Delta t R \\
+        \frac{\partial \mathbf{v}_{k+1}}{\partial \mathbf{x}_{k}} & R
+    \end{pmatrix}
+\end{equation}
+である。ここで、$\mathbf{v}_{k+1}$ は電磁場を通して、$\mathbf{x}_{k}$ に依存する。
+
+
+\subsection{正準変換としての運動}
+ハミルトンの運動方程式に従う時間発展は、ハミルトニアンを生成子とする無限小正準変換とみなすことができる。
+
+正準変換の下では、ハミルトンの運動方程式はその形式を保つ。
+
+\begin{equation}
+    \dot{R}_{i} = \sum_{j=1}^{2N} J_{ij}
+    \frac{\partial H}{\partial R_{j}} .
+    \label{eq:can_eq_trans}
+\end{equation}
+元の座標系におけるハミルトンの運動方程式
+$\dot{r}_{i} = \sum_{j=1}^{2N} J_{ij}
+\frac{\partial H}{\partial r_{j}}$
+を用いると、式\eqref{eq:can_eq_trans}の左辺は
+次のように書き換えられる。
+
+\begin{align}
+    \dot{R}_{i}
+    &= \sum_{m=1}^{2N}
+    \frac{\partial R_{i}}{\partial r_{m}} \dot{r}_{m} \\
+    &= \sum_{m=1}^{2N} \sum_{k=1}^{2N}
+    \frac{\partial R_{i}}{\partial r_{m}}
+    J_{mk} \frac{\partial H}{\partial r_{k}} \\
+    &= \sum_{m=1}^{2N} \sum_{k=1}^{2N} \sum_{j=1}^{2N}
+    \frac{\partial R_{i}}{\partial r_{m}}
+    J_{mk}
+    \frac{\partial R_{j}}{\partial r_{k}}
+    \frac{\partial H}{\partial R_{j}} .
+\end{align}
+この式を式\eqref{eq:can_eq_trans}の右辺と比較すると、
+次の関係式を得る。
+
+\begin{equation}
+    M J M^{T} = J ,
+\end{equation}
+ここで、$\mathbf{M} = \partial \mathbf{R} / \partial \mathbf{r}$
+は座標変換のヤコビ行列である。
+
+
+\subsection{非シンプレクティック性}
+ある1ステップ写像 $\psi : \mathbf{z}_{k} = \mathbf{x}_{k} $ がシンプレティックであるとは、次の式、
+
+\begin{equation}
+    \Big( \frac{\partial \psi}{\partial \mathbf{z}_{k}} \Big)^{T} J \Big( \frac{\partial \psi}{\partial \mathbf{z}_{k}} \Big) = J
+\end{equation}
+を満たすことである。このとき、$\frac{\partial \psi}{\partial \mathbf{z}_{k}} = 
+\begin{pmatrix}
+    S_{1} & S_{2} \\
+    S_{3} & S_{4}
+\end{pmatrix} 
+$ とすると、満たすべき条件は\footnote{シンプレクティック行列(斜交行列)に対して、$S^{T} J S = J$ であるなら、$S J S^{T} = J$ が成立する。}、
+
+\begin{align}
+    S_{1} S_{2}^{T} &= S_{2} S_{1}^{T} \\
+    S_{3} S_{4}^{T} &= S_{4} S_{3}^{T} \\
+    S_{1} S_{4}^{T} - S_{2} S_{3}^{T} &= I
+\end{align}
+である。
+
+\subsubsection{特殊な場合}
+電磁場が一様である場合、$\partial \mathbf{v}_{k+1} / \partial \mathbf{x}_{k} = 0$ であり、この時、$S_{1} S_{4}^{T} - S_{2} S_{3}^{T} = R^{T} \neq I$ となる。つまりこの1ステップ写像 $\psi_{B}$ はシンプレクティック写像ではない。
+
+\subsubsection{相空間の体積}
+関数行列 $S$ に対して、Liouville の定理で考えた相空間の微小体積の変化は
+
+\begin{equation}
+    d \bm{\Gamma}_{k+1} = |\det S| d \bm{\Gamma}_{k}
+\end{equation}
+で与えられる。この場合、
+
+\begin{equation}
+    \Big| \frac{\partial \psi_{B}}{\partial \mathbf{z}_{k}} \Big| =
+    \begin{vmatrix}
+        I + \Delta t \frac{\partial \mathbf{v}_{k+1}}{\partial \mathbf{x}_{k}} & \Delta t R \\
+        \frac{\partial \mathbf{v}_{k+1}}{\partial \mathbf{x}_{k}} & R
+    \end{vmatrix}
+    =
+    \begin{vmatrix}
+        I & 0 \\
+        \frac{\partial \mathbf{v}_{k+1}}{\partial \mathbf{x}_{k}} & R
+    \end{vmatrix}
+    = |R| = 1
+\end{equation}
+となる。すなわち、Boris 法において、相空間の体積は保存される。
+
+
+
+% これより前を改定する場合、英訳版も忘れずに！
+
+\section{ジャイロ運動論的PICシミュレーション}
+前章までの方法で、かなり都合よく、プラズマの運動が追跡できそうである。しかし、Borisの方法は、電場による加速と磁場による旋回運動を分けたもの、すなわち6次元のPICシミュレーションに対応するものであることに注意しよう。やがてPICはジャイロ運動論的なものへと発展する。このとき、基礎方程式、数値アルゴリズムはどのようなもので、何が保存されるのであろうか。
+
+\subsection{基礎方程式}
+驚くことに、ジャイロ運動論的PICシミュレーション\footnote{ジャイロ運動論的粒子シミュレーションと呼び場合もあるが、本稿ではPICで統一する。}において用いられる基礎方程式は、ジャイロ運動論的Vlasov方程式である。シミュレーション上で粒子が$(x_{i}, v_{i})$の情報で表されるとき、そこから分布関数を構成することができる。
+
+\begin{equation}
+    \tilde{F} (\mathbf{x}, v_{\parallel}, t) = \sum_{j} \delta [\mathbf{x} - \mathbf{x}_{j} (t)] \delta [v_{\parallel} - v_{\parallel j} (t)]
+\end{equation}
+
+また、粒子にラベルがついているので、Vlasov方程式から、運動方程式を得ることができる。
+\begin{align}
+    \frac{d \mathbf{x}_{j}}{dt} &= \mathbf{v}_{\parallel j} - \frac{q}{m} \frac{1}{\Omega} \frac{\partial \tilde{\Psi}}{\partial \mathbf{x}} \Big|_{\mathbf{x}_{j}, t} \times \hat{\mathbf{b}} \\
+    \frac{d v_{\parallel j}}{dt} &= - \frac{q}{m} \frac{\partial \tilde{\Psi}}{\partial \mathbf{x}} \Big|_{\mathbf{x}_{j}, t} \cdot \hat{\mathbf{b}}
+\end{align}
+
+粒子密度は、
+\begin{equation}
+    n = \sum_{j} \delta [ \mathbf{x} - \mathbf{x}_{j} (t)]
+\end{equation}
+と計算され、これを用いてPoisson方程式は、
+\begin{equation}
+    \nabla^{2} \Phi - k_{Di}^{2} \frac{n_{i}}{n_{0}} (\Phi - \tilde{\Phi}) = - 4 \pi (n_{i} - n_{e})
+\end{equation}
+
+\section{ドリフト運動論とジャイロ運動論}
+
+\subsection{保存量}
+\subsubsection{保存量の考え方}
+% http://www.cas.cmc.osaka-u.ac.jp/~paoon/Lectures/2020-8Semester-NA-basic/08-invariant/
+さしあたり、ある系の変数が$(z) = (q,p)$であるとして、保存量$G(q(t), p(t))$について考えてみよう。
+\begin{equation}
+    0 = \frac{d}{dt} G = \frac{\partial G}{\partial q} \frac{dq}{dt} + \frac{\partial G}{\partial p} \frac{dp}{dt} = \nabla G \cdot \frac{d}{dt} \mathbf{z}
+\end{equation}
+ということになるので、$\nabla G \perp \frac{d}{dt} \mathbf{z}$ となる$G$を探してみる。例えば、
+\begin{equation}
+    \begin{pmatrix}
+        \frac{dq}{dt} \\
+        \frac{dp}{dt}
+    \end{pmatrix}
+    =
+    \begin{pmatrix}
+        - \frac{\partial G}{\partial p} \\
+        \frac{\partial G}{\partial q}
+    \end{pmatrix}
+\end{equation}
+を満たす$G$は保存量となるであろう。
+
+\subsubsection{例}
+1次元調和振動子のハミルトン方程式は、質量1、ばね定数1として、
+\begin{multline}
+    \frac{dq}{dt} = p \\
+    \frac{dp}{dt} = -q
+\end{multline}
+と書ける。さらに、これに直交する$G$を考えれば、$G$の勾配は
+\begin{equation}
+    \begin{pmatrix}
+        p \\
+        -q
+    \end{pmatrix}
+    =
+    \begin{pmatrix}
+        \frac{\partial G}{\partial p} \\
+        - \frac{\partial G}{\partial q}
+    \end{pmatrix}
+\end{equation}
+となる。このような$G$を見つけるのは非常に簡単であり、
+\begin{equation}
+    G = \frac{1}{2} p^{2} + \frac{1}{2} q^{2}
+\end{equation}
+と求まる。これは調和振動子のハミルトニアン、あるいはエネルギーに他ならない。また$G$は、相空間における解の軌跡である。
+
+\subsubsection{二次形式}
+体$K$上の$n$-元二次形式とは、$K$に係数を持つ$n$-変数の斉二次多項式
+\begin{equation}
+    q(x_{1}, \dots, x_{n}) = \sum{i,j=1}^{n} a_{ij} x_{i} x_{j} (a_{ij} \in K)
+\end{equation}
+のことをいう。$x$ を成分が $x_{1}, \dots, x_{n}$ で与えられる列ベクトルとし、$A=(a_{ij})$ を $q$ の係数とする $K$ 上の$n$-次正方行列とすれば、二次形式$q$は
+
+\begin{equation}
+    q(x) = {}^{t} x A x
+\end{equation}
+と書くことができる。
+
+\subsubsection{二次不変量(Quadratic Invariant)}
+
+\section{FEEC}
+Maxwell方程式の離散化を考える。ここで離散化とは何か改めて述べておこう。ここでは配位空間の離散化に加え、B-spline などを用いて、電磁場(あるいはそれに関係する量)を、適当な基底関数の定数倍の組み合わせで表現する。その意味で、関数空間で離散化されているというわけである。すると、電磁場の物理量を表すのは、それらの係数となる。そのような係数同士にも、同じようにMaxwell方程式に似た関係があるのだろうか？
+
+\subsection{錯複体}
+本節では、よりMaxwell方程式に沿って理解するために、余鎖複体(双対錯複体、コチェイン複体とも)について説明する。なぜこのように抽象的な数学の導入が必要なのかと感じる読者もいるかもしれない。数学的(あるいは幾何学的)な構造を付与することによって、方程式の数を減らすことができる。ここで紹介する鎖複体の導入により、磁場の発散が0になることは自動的に満たされる。
+
+\subsubsection{定義}
+双対鎖複体は、アーベル群\footnote{この群における二項演算は、関数の点ごとの和である。}の列であり、準同型($d^{n} : A^{n} \to A^{n+1}$)により結ばれ\footnote{ゲージ自由度}、2つの連続する写像は、すべての$n$について、ゼロ写像($d^{n+1} d^{n}=0$)である。
+
+\begin{equation}
+    \cdots \to A^{-2} \xrightarrow{d^{-2}} A^{-1} \xrightarrow{d^{-1}} A^{0} \xrightarrow{d^{0}} A^{1} \xrightarrow{d^{1}} A^{2} \to \cdots \to A^{n-1} \xrightarrow{d^{n-1}} A^{n} \xrightarrow{d^{n}} A^{n+1} \to \cdots
+\end{equation}
+各々の$A^{n}$の添え字$n$は、次数(degree)と呼ばれる。錯複体は、境界作用素が次数を下げるようなものをいう。
+
+\subsection{de Rham 複体}
+de Rham (ドラーム)複体とは、双対錯複体の一つで、次の系列のことをいう。
+\begin{equation}
+    0 \to \Omega^{0} (M) \xrightarrow{d^{0}} \Omega^{1} (M) \xrightarrow{d^{1}} \Omega^{2} (M) \xrightarrow{d^{2}} \Omega^{3} (M) \to \cdots 
+\end{equation}
+ここで、$M$は可微分多様体であり、$\Omega^{0} (M)$ は$M$上の滑らかな函数の空間、$\Omega^{k} (M)$ は$M$上の$k$次微分形式の空間である。$d^{k}: \Omega^{k} (M) \to \Omega^{k+1} (M)$ は外微分を表す。$d^{k+1} d^{k} = 0$が満たされる・
+
+\subsubsection{Maxwell方程式}
+！！！要図！！！
+ここで、勘のいい読者は、$\div \mathbf{E}$ を計算する際に、$\mathbf{E}$ がどの空間に属するのか気になるであろう。これが後述する弱形式を用いる理由でもある。
+
+\subsection{基底}
+この議論では、$\phi$ は $H \Lambda^{0} (\Omega)$ あるいは $H^{1}$ に属するが、離散化された $\phi_{h}$ は $V_{0}$ に属する。この $V_{0}$ は単なる $0-形式$ の関数を有限個の基底関数で近似できる空間である(一般に $V_{k}$ は余接束の切断といえる)。このように基底関数を導入をしているのは、次節で述べるB-スプライン曲線を用いることを考えているためである。つまりここでの基底は、例えば、$\{ x, x^{2}, \sin x, e^{x}, \log x \}$ など関数に限る必要のないことは述べておきたい。
+
+\subsubsection{B-スプライン曲線}
+B-スプライン曲線とは、区分多項式によって、滑らかな曲線を表現する手法(あるいはそれにより表現された曲線のこと)である。
+
+\subsection{離散化と可換性}
+ベクトルポテンシャル$\mathbf{A}$と電場$\mathbf{E}$は1形式であることを踏まえると、離散化された空間において、ファラデーの法則は、
+
+\begin{equation}
+    \frac{\partial \Pi_{2} \mathbf{B}}{\partial t} + \Pi_{2} \operatorname{curl} \mathbf{E} = 0
+\end{equation}
+と書ける。同じようにして、一度このような構造(双対錯複体および補間子)を定めれば、$div B=0$は自動的に満たされることが確認できる。
+
+\subsection{強形式と弱形式}
+有限要素法は2階微分と相性が悪い。
+
+より一般的に、ある領域 $\Omega \subset \mathbb{R}^{N}$ 上のPoisson方程式
+\begin{align}
+    - \nabla^{2} u(x) &= f(x) (x \in \Omega)
+    u(x) = 0 (x \in \partial \Omega)
+\end{align}
+を考える。ここで、$\partial \Omega$ をその境界、$f$ を $\Omega$ 上の連続関数とした。
+
+\subsubsection{Ampe\'re則}
+Ampe\'re 則において、テスト関数$\bar{\mathbf{E}} \in H (\operatorname{curl}, \Omega)$との内積を取り、グリーンの定理を用いれば、
+\begin{equation}
+    \frac{d}{dt} \int_{\Omega} \mathbf{E} \cdot \bar{\mathbf{E}} d \mathbf{x} - \int_{\Omega} \mathbf{B} \cdot \operatorname{curl} \bar{\mathbf{E}} d \mathbf{x} = - \int_{\Omega} \mathbf{J} \cdot \bar{\mathbf{E}} d \mathbf{x}
+\end{equation}
+を得る\footnote{ここでベクトル解析公式、$\div (\mathbf{A} \times \mathbf{B}) = (\operatorname{curl} \mathbf{A}) \cdot \mathbf{B} - \mathbf{A} \cdot (\operatorname{curl} \mathbf{B})$ を用いた。}。ここで、周期境界条件を課した。先の議論により離散レベルでも同様の式が成り立ち、
+\begin{equation}
+    \frac{d}{dt} \int_{\Omega} \mathbf{E}_{h} \bar{\mathbf{E}}_{h} d \mathbf{x} - \int_{\Omega} \mathbf{B}_{h} \cdot \operatorname{curl} \bar{\mathbf{E}}_{h} d \mathbf{x} = - \int_{\Omega} \mathbf{J}_{h} \cdot \bar{\mathbf{E}}_{h} d \mathbf{x} \label{eq:Ampere_weak}
+\end{equation}
+と書ける。
+
+ガウスの法則についても同じような議論ができて、
+\begin{equation}
+    \int_{\Omega} \mathbf{E} \cdot \nabla \bar{\phi} d \mathbf{x} = - \int_{\Omega} \rho \bar{\phi} d \mathbf{x}
+\end{equation}
+となる\footnote{ここで、$\div (\phi \mathbf{A}) = \phi (\nabla \cdot \mathbf{A}) + (\nabla \phi) \cdot \mathbf{A}$}。離散バージョンでは、
+\begin{equation}
+    \int_{\Omega} \mathbf{E}_{h} \cdot \nabla \bar{\phi}_{h} d \mathbf{x} = - \int_{\Omega} \rho_{h} \bar{\phi}_{h} d \mathbf{x}
+\end{equation}
+が成り立つ。
+
+いま、空間$V_{k}$の基底\footnote{ここでいう基底とは、関数空間の元である。}に対する双対基底を考える。スカラーとなる基底に対しては、
+\begin{equation}
+    \langle \Sigma_{i}^{k} , \Lambda_{j}^{k} \rangle = \int \Sigma_{i}^{k} (\mathbf{x}) \Lambda_{j}^{k} (\mathbf{x}) d \mathbf{x} = \delta_{ij}
+\end{equation}
+と書ける。ベクトルとなる基底に対しては、
+\begin{equation}
+    \langle \mathbf{\Sigma}_{I}^{k} , \mathbf{\Lambda}_{J}^{k} \rangle = \int \mathbf{\Sigma}_{I}^{k} (\mathbf{x}) \cdot \mathbf{\Lambda}_{J}^{k} (\mathbf{x}) = \delta_{IJ}
+\end{equation}
+
+
+このような基底を用いて、電場と磁場を表現すれば、
+\begin{gather}
+    \mathbf{E}_{h} (t, \mathbf{x}) = \sum_{i=1}^{N_{1}} \sum_{\mu =1}^{3} e_{i, \mu} (t) \mathbf{\Lambda}_{i, \mu}^{1} (\mathbf{x}) \\
+    \mathbf{B}_{h} (t, \mathbf{x}) = \sum_{i=1}^{N_{2}} \sum_{\mu =1}^{3} b_{i, \mu} \mathbf{\Lambda}_{i, \mu}^{2} (\mathbf{x})
+\end{gather}
+となる。ここで $e, b$ は自由度と呼ばれ、有体に言えば、基底関数の係数のことである。次の関数 $\mathbf{\sigma}$ を用いて、各自由度を返す線形汎関数、$e_{i, \mu} = \mathbf{\sigma}_{i, \mu}^{1} (\mathbf{E}_{h})$ および、$b_{i, \mu} = \mathbf{\sigma}_{i, \mu}^{2} () $
+
+$\operatorname{curl} \mathbf{E}_{h} \in V_{2}$ であるから、
+
+\begin{equation}
+    \operatorname{curl} \mathbf{E}_{h} = \sum_{i=1}^{N_2} \sum_{\mu=1}^{3} c_{i, \mu} \mathbf{\Lambda}_{i, \mu}^{2}
+\end{equation}
+とかける。あるいは $\mathbf{E}_{h}$ の表現を用いて、
+\begin{gather}
+    \operatorname{curl} \mathbf{E}_{h} = \operatorname{curl} \Big( \sum_{I=1}^{3N_{1}} \mathbf{e}_{I} \mathbf{\Lambda}_{I}^{1} \Big) = \sum_{I=1}^{3N_{1}} \operatorname{curl} \mathbf{\Lambda}_{I}^{1} \\
+    \mathbf{\sigma}_{I}^{2} (\operatorname{curl} \mathbf{E}_{h}) = \sum_{J=1}^{3 N_{1}} e_{J} \mathbf{\sigma}_{I}^{2} (\operatorname{curl} \mathbf{\Lambda}_{J}^{1})
+\end{gather}
+ともできる。ここで
+\begin{equation}
+    \mathbb{C} = (\sigma_{I}^{2} (\operatorname{curl} \mathbf{\Lambda}_{J}^{1}))_{1 \leq I \leq 3 N_{2}, 1 \leq J \leq 3 N_{1}}
+\end{equation}
+を導入すれば、$V_{2}$ における $ \operatorname{curl} \mathbf{E}_{h} $ の自由度を、$V_{1}$ における $\mathbf{E}_{h}$ との関係 $ \mathbf{c} = \mathbb{C} \mathbf{e} $として書ける。同様に
+
+\begin{gather}
+    \mathbb{G} = (\mathbf{\sigma}_{i}^{1} (\grad \mathbf{\Lambda}_{J}^{0}))_{1 \leq I \leq 3 N_{1}, 1 \leq J \leq N_{0}} \\
+    \mathbb{D} = (\sigma_{I}^{3} (\div \Lambda_{j}^{2}))_{1 \leq I \leq N_{3}, 1 \leq J \leq 3N_{2}}
+\end{gather}
+も定義できる\footnote{$\div \mathbf{B}_{h}=0$ となるように定義された de Rham 複体上での議論をしているが、行列とベクトルの積が$0$になるからといって、行列が$0$になるわけではないことに注意。また、弱形式の議論のように、$\mathbf{E}$ は $V_{2}$ に属していないことも述べておく。}\footnote{$\mathbb{G},\mathbb{C},\mathbb{D}$ はそれぞれ、$\sigma$ と $\Lambda$ の次数が1つずつずれていることに注意しよう。すなわちこれは、外微分を表現している。}。さらに、$\phi_{i} = \sigma_{i}^{0} (\phi_{h})$ および $\mathbf{a}_{I} = \mathbf{\sigma}_{I}^{1} ( \mathbf{A}_{h} )$ を定義して、Maxwell方程式を次のように書き直せる。
+
+\begin{gather}
+    \mathbf{e} = - \mathbb{G} \mathbf{\phi} - \frac{d \mathbf{a}}{dt}, \\
+    \mathbf{b} = \mathbb{C} \mathbf{a}
+\end{gather}
+これにより、自由度のみを用いて表現できた。
+式 \eqref{eq:Ampere_weak} を用いれば、テスト関数 $ \bar{\mathbf{E}}_{h} = \mathbf{\Lambda}^{1} $ として、○○。
+
+\begin{gather}
+    \mathbb{M}_{1} \frac{d \mathbf{e}}{dt} - \mathbb{C}^{T} \mathbb{M}_{2} \mathbf{b} = - \mathbf{j}, \\
+    \frac{d \mathbf{b}}{dt} + \mathbb{C} \mathbf{e} = 0, \\
+    \mathbf{G}^{T} \mathbb{M}_{1} \mathbf{e} = \mathbf{\rho}, \\
+    \mathbb{D} \mathbf{b} = 0
+\end{gather}
+を得る。ここで $\div \mathbf{B} = 0$ が強形式で書かれていることは"離散化されたヤコビ恒等式"にとって重要である。行列を用いて、複体は、
+
+\begin{equation}
+    \mathbb{R}^{N_0} \xrightarrow{\mathbb{G}} \mathbb{R}^{N_{1}} \xrightarrow{\mathbb{C}} \mathbb{R}^{N_{1}} \xrightarrow{\mathbb{D}} \mathbb{R}^{N_{3}}
+\end{equation}
+であり、双対○○。
+
+%ド・ラームコホモロジー
+
+\subsection{例}
+
+\section{Poisson 括弧}
+ある演算(関数)がPoisoon括弧であるとき、一般に下記の4つの性質を満たす。
+
+双線形性
+
+歪対称性
+
+ヤコビ恒等式
+
+ライプニッツ則
+
+\subsection{Morrison(1980)}
+\subsubsection{導入}
+正準力学系では、運動方程式を
+\begin{equation}
+    \frac{dz}{dt} = {z,H}
+\end{equation}
+と書ける。ここで、$z=(q,p)$である。
+
+Vlasov-Maxwell系で、$\chi^{i} = (f,\mathbf{E}, \mathbf{B})$ でも同様に
+\begin{equation}
+    \frac{\partial \chi^{i}}{\partial t} = [\chi^{i}, \hat{H}]
+\end{equation}
+と書けるだろうか？ここで、ハミルトニアン汎関数
+\begin{equation}
+    \hat{H} = \sum_{\alpha} \int \frac{1}{2} m_{\alpha} v^{2} f_{\alpha} d \mathbf{z} + \int \frac{1}{2} (E^{2} + B^{2}) d \mathbf{x}
+\end{equation}
+を用いた。Morrison(1980)では、Vlasov-Maxwell 変数に対して新たな Poisson 括弧を定義している。
+
+\subsubsection{Poisson括弧}
+
+\subsection{aa}
+いま、$\omega=\omega_{1} \times \omega_{2}$ において、次の内積が備わっているものとする。
+\begin{equation}
+    \langle g|h \rangle = \int_{R_{1}} g_{1} h_{1} d\mathbf{z} + \int_{R_{2}} g_{2} h_{2} d \mathbf{x}
+\end{equation}
+
+ここで、次の Poisson 括弧を定義する。
+\begin{equation}
+    [\hat{F}, \hat{G}] = \sum_{\alpha, i, j} \Big\langle \frac{\delta \hat{F}}{\delta \chi^{i}} O^{i,j} \frac{\delta \hat{G}}{\delta \chi^{i}} \Big\rangle
+\end{equation}
+
+ああ
+
+\begin{align}
+    \{ \mathcal{F}, \mathcal{G} \} [ f_{s}, \mathbf{E}, \mathbf{B} ]
+    &= \sum_{s} \int \frac{f_{s}}{m_{s}} \Big[ \frac{\delta \mathcal{F}}{\delta f_{s}}, \frac{\delta \mathcal{G}}{\delta f_{s}} \Big] d \mathbf{x} d \mathbf{v} \\
+    &\quad + \sum_{s} \frac{q_{s}}{m_{s}} \int f_{s} \Big( \nabla_{\mathbf{v}} \frac{\delta \mathcal{F}}{\delta f_{s}} \cdot \frac{\delta \mathcal{F}}{\delta \mathbf{E}} - \nabla_{\mathbf{v}} \frac{\delta \mathcal{G}}{\delta f_{s}} \cdot \frac{\delta \mathcal{F}}{\delta \mathbf{E}} \Big) d \mathbf{x} d \mathbf{v} \\
+    &\quad + \sum_{s} \frac{q_{s}}{m_{s}^{2}} \int f_{s} \mathbf{B} \cdot \Big( \nabla_{\mathbf{v}} \frac{\delta \mathcal{F}}{\delta f_{s}} \times \nabla_{\mathbf{v}} \frac{\delta \mathcal{G}}{\delta f_{s}} \Big) d \mathbf{x} d \mathbf{v} \\
+    &\quad + \int \Big( \operatorname{curl} \frac{\delta \mathcal{F}}{\delta \mathbf{E}} \cdot \frac{\delta \mathcal{G}}{\delta \mathbf{E}} \cdot \frac{\delta \mathcal{F}}{\delta \mathbf{B}} \Big) d \mathbf{x} ,
+\end{align}
+ここで、$[f,g] = \nabla_{\mathbf{x}} f \cdot \nabla_{\mathbf{v}} g - \nabla_{\mathbf{x}} g \cdot \nabla_{\mathbf{v}} f$ とした。
+
+\subsubsection{場の微分の離散化}
+場が有限個の関数和で書けるときの、場の微分を離散化することを考えよう。
+
+\begin{equation}
+    \mathcal{F} [\mathbf{E}_{h}] = F(\mathbf{e})
+\end{equation}
+
+\begin{equation}
+    \delta \mathcal{F} [\mathbf{E}] = \Big\langle \frac{\delta \mathcal{F} [\mathbf{E}]}{\delta \mathbf{E}} , \delta \mathbf{E} \Big\rangle
+\end{equation}
+
+ここで、$\sum_{I}^{1} (\mathbf{x})$ を $\Lambda_{I}^{1} (\mathbf{x})$ の $L^{2}$ 内積に関する双対基底とする。すると、汎関数微分はこの双対基底を用いて、
+
+\begin{equation}
+    \frac{\delta \mathcal{F} [ \mathbf{E}_{h} ]}{\delta \mathbf{E}} = \sum_{I=1}^{3N_{1}} \mathbf{f}_{I} (t) \sum_{I}^{1} (\mathbf{x}) , \ \mathbf{f} = (f_{1,1}, f_{1,2}, \cdots , f_{N_{1},3})^{T} \in \mathbb{R}^{3N_{1}}
+\end{equation}
+
+\subsubsection{粒子(分布)関数の微分の離散化}
+
+\subsubsection{ポアソン括弧の離散化}
+
+\begin{align}
+    \{F, G \} [ \mathbf{X}, \mathbf{V}, \mathbf{e}, \mathbf{b} ] 
+    &= \sum_{a=1}^{N_{p}} \frac{1}{m_{a} w_{a}} \Big( \frac{\partial F}{\partial \mathbf{x}_{a}} \cdot \frac{\partial G}{\partial \mathbf{v}_{a}} - \frac{\partial G}{\partial \mathbf{x}_{a}} \cdot \frac{\partial F}{\partial \mathbf{v}_{a}} \Big) \notag \\
+    &\quad + \sum_{a=1}^{N_{p}} \sum_{I,J =1}^{3N_{1}} \frac{q_a}{m_a} \Big( \frac{\partial G}{\partial \mathbf{e}_{I}} (\mathbb{M}_{1}^{-1})_{IJ} \mathbf{\Lambda}_{J}^{1} (\mathbf{x}_{a}) \cdot \frac{\partial F}{\partial \mathbf{v}_{a}} - \frac{\partial F}{\partial \mathbf{e}_{I}} (\mathbb{M}_{1}^{-1})_{IJ} \mathbf{\Lambda}_{J}^{1} (\mathbf{x}_{a}) \cdot \frac{\partial G}{\partial \mathbf{v}_{a}} \Big) \notag \\
+    &\quad + \sum_{a=1}^{N_{p}} \sum_{I,J =1}^{3N_{2}} \frac{q_{a}}{m_{a}^{2} w_{a}} \mathbf{b}_{I} (t) \mathbf{\Lambda}_{I}^{2} (\mathbf{x}_{a}) \cdot \Big( \frac{\partial F}{\partial \mathbf{v}_{a}} \times \frac{\partial G}{\partial \mathbf{v}_{a}} \Big) \notag \\
+    &\quad + \sum_{I,J=1}^{3N_{1}} \sum_{K,L=1}^{3N_{2}} \Big( \frac{\partial F}{\partial \mathbf{e}_{I}} (\mathbb{M}_{1}^{-1})_{IJ} \mathbb{C}_{JK}^{\top} \frac{\partial G}{\partial \mathbf{b}_{L}} - \frac{\partial G}{\partial \mathbf{e}_{I}} (\mathbb{M}_{1}^{-1})_{IJ} \mathbb{C}_{JK}^{\top} \frac{\partial F}{\partial \mathbf{b}_{L}} \Big) ,
+\end{align}
+
+
+\section{作用}
+
+\section{ブラケット記法とVlasov-Maxwell系}
+
+\clearpage
+\section*{\Huge 数学ノート}
+本数学ノートでは、筆者が前章までを勉強した際に、復習・学習した数学事項をまとめる。なお、略記 定義/Definition(Def.), 補題/Lemma(Lem.), 証明/Proof(Pf.), 注意/Remark(Rem.), 例/Example(Ex.), 観察/Observation(Obs.) を用いている。プラズマ物理に関わる数学事項の理解を目指しているため、体系的・網羅的ではないことは述べておきたい。
+
+\section{フレシェ微分}
+本章では、Poisson 括弧を導出するに当たって出てくるフレシェ(Fr\'echet)微分について、その前提となる解析学について触れながら、解説する。
+
+\subsection{バナッハ空間}
+\begin{def.}
+バナッハ空間とは、完備なノルム空間のことである。
+\end{def.}
+
+\begin{def.}
+ノルム空間とは、以下の条件を満たすノルムと呼ばれる関数$|| \cdot || \colon V \ni \mathbf{x} \mapsto || \cdot || \in \mathbb{R}$ が定義されている、ベクトル空間である。
+
+\begin{gather}
+    || \mathbf{x} || \ge 0 \\
+    || \mathbf{x} || = 0 \Leftrightarrow \mathbf{x} = 0 \\
+    || k \mathbf{x} || = |k| \, || \mathbf{x} ||, \ \mathbf{x} \in X, k \in \mathbb{C} \\
+    || \mathbf{x} + \mathbf{y} || \leq ||\mathbf{x}|| + ||\mathbf{y}||, \ \mathbf{x}, \mathbf{y} \in X
+\end{gather}
+ここで、$\mathbf{x}, \mathbf{y} \in V, \ k \in K$ とした。
+\end{def.}
+
+\begin{lemma}
+有限次元ノルム空間は常にバナッハ空間となる。
+\end{lemma}
+
+\subsection{ヒルベルト空間}
+
+\subsection{アフィン空間}
+\begin{def.}
+    集合 $A$ と体 $K$ 上の $n-$ 次元ベクトル空間 $V$ の組 $(A,V)$ が $K$ 上の $n-$ 次元アフィン空間であるとは、次の3条件が成り立つことをいう。
+    \begin{enumerate}
+    \item 任意の $P \in A, \mathbf{A} \in V$ に対し、
+        \begin{equation}
+            \overrightarrow{text}{PQ} = a
+        \end{equation}
+          を満たす $Q \in A$ はただ一つ存在する。これを $Q=T_{\mathbf{a}} (P)$ あるいは $Q=P+\mathbf{a}$ と記し、$\mathbf{a}$ が定める写像 $T_{\mathbf{a}}: A \to A$ を $\mathbf{a}$ の定める平行移動という。
+    \item 任意の $\mathbf{a}, \mathbf{b} \in V$ に対し、
+        \begin{equation}
+            T_{\mathbf{b}} \circ T_{\mathbf{a}} = T_{\mathbf{a} + \mathbf{b}}
+        \end{equation}
+          が成り立つ。すなわち、任意の点 $P \in A$ に対し、$(P+\mathbf{a}) + \mathbf{b} = P + (\mathbf{a}+\mathbf{b})$ が成り立つ。
+    \item $A$ の任意の二点 $P,Q$ の組 $(P,Q)$ に対し、$Q = P+\mathbf{a}$ を満たす $\mathbf{a} \in V$ がただ一つ定まる。これを
+        \begin{equation}
+            \mathbf{a} = \overrightarrow{PQ}
+        \end{equation}
+          と表す。これを $\mathbf{a} = QP$ と表すこともある。
+\end{enumerate}
+\end{def.}
+
+\begin{def.}
+斜交座標
+\end{def.}
+
+\begin{def.}
+アフィン空間 $A$ の部分集合 $S$ に対し、付随するベクトル空間 $V(S)$ がアフィン結合に関して閉じているとき、$S$ を $A$ のアフィン部分空間という。。。。。
+\end{def.}
+
+\subsection{アフィン接続}
+\begin{observation}
+後述するフレシェ微分はバナッハ空間で定義され、アフィン接続は一般の多様体で定義される。多様体には曲率がある。地球上を散歩する我々を考えてみよう。簡単のため、赤道をひたすら、同じ速さで歩き続けるとしよう。ここで速さと書いたことには意味がある。我々が赤道という1次元空間を移動するとき、我々はそこでの変化率しか測定できない。車のスピードメータを読むようなものだ。我々がインドネシアを歩くときと、エクアドルを歩くときの速度は比較できるだろうか？もちろんスピードメータの値は同じであるが、宇宙飛行士から見た我々の速度は異なるだろう。これを多様体の言葉で表現してみよう。インドネシアの赤道の上の、限りなく近い2点を、$x$ と $x+\epsilon X$ で表現する。この微分はどうなるだろうか？
+
+\begin{equation}
+    \lim_{\epsilon \to 0} \frac{Y(x+\epsilon X) - Y(x)}{\epsilon}
+\end{equation}
+としたいが、多様体では各点で各点の接空間を考えるため、これは意味をなさない。
+\end{observation}
+
+cf. カルタン接続
+
+\subsection{フレシェ微分}
+フレシェ微分とは、有体に言えば、勾配の一般化である。
+
+\begin{observation}
+有限次元における写像 $F: \mathbb{R}^{n} \to \mathbb{R}^{n}$ を考える。このとき、
+
+\begin{equation}
+    F(\mathbf{x} + \mathbf{h}) = F(\mathbf{x}) + \nabla F(\mathbf{x}) \cdot \mathbf{h} + \frac{1}{2} \mathbf{h}^{T} H(x) \mathbf{h} + \cdots
+\end{equation}
+と展開できることを思い出そう。この1次の項 $\nabla F(\mathbf{x}) \cdot \mathbf{h}$ がフレシェ微分に対応する(2次の項、$\frac{1}{2} \mathbf{h}^{T} H(x) \mathbf{h}$ はヘッセ行列と呼ばれる。)。正確には、これを無限次元に拡張したものをフレシェ微分と呼ぶ。
+\end{observation}
+
+\begin{def.}
+バナッハ空間$(V,|| \cdot ||_{V}), (W,|| \cdot ||_{W})$ を考える。$V$ の開集合 $U \subseteq V$ とする。以下を満たす有界線形作用素 $A: V \to W$ が存在するとき、関数$f: U \to W$ は $x \in U$ でフレシェ微分可能である。
+
+\begin{equation}
+    \lim_{h \to 0} = \frac{|| f(\mathbf{x} + \mathbf{h}) - f(\mathbf{x}) - A\mathbf{h} ||_{W}}{|| h ||_{V}} = 0
+\end{equation}
+
+このような$A$が存在するとき、一意に定まる。$Df(\mathbf{x}) = A$ と書き、$f: U \to W$ は $x \in U$ でフレシェ微分可能であるという。
+\end{def.}
+
+\begin{remark}
+ベクトル解析における、多変数関数の全微分を思い出そう。$f=f(\mathbf{a})=f(t,x,v)$に対し、
+\begin{equation}
+    d f = \frac{\partial f}{\partial t} dt + \frac{\partial f}{\partial x} dx + \frac{\partial f}{\partial v} dv
+\end{equation}
+であった。これは、あるいは、
+\begin{equation}
+    d f = \nabla f \cdot d \mathbf{a}
+\end{equation}
+と書ける。
+\end{remark}
+
+\begin{example}
+無限次元に拡張して、例えばMarsden(1982)では、Lie群$G$ に対し、Lie代数 $\mathfrak{g}$ の双対空間の元 $\mathfrak{g}*$ を考える。$\mathfrak{g}^{*}$ の変数 $\mu$ として、関数 $F: \mathfrak{g}^{*} \to \mathbb{R}$ のフレシェ微分は、
+\begin{equation}
+    DF(\mu) \cdot \nu = \Big\langle \nu, \frac{\delta F}{\delta \mu} \Big\rangle, \nu \in \mathfrak{g}^{*}
+\end{equation}
+である。ここでは、$\mathfrak{g}^{**}$ を $\mathfrak
+{g}$ とすることで\footnote{$F$ は二重双対空間の元であり、その汎関数微分ももちろん、二重双対空間の元である。} \footnote{$\mathfrak{g}$ が有限次元かつ、$\mathfrak{g}^{*}$ が線形汎関数であるときに成り立つ。} \footnote{これを対合性と呼んだりする。}、$DF(\mu) \in \mathfrak{g}^{**}$ は $\mathfrak{g}$ の元として扱えるようにしている。
+\end{example}
+
+\subsection{変分}
+
+\section{位相}
+\subsection{位相空間}
+\begin{def.}
+$X$ を空でない集合(set)とする。$X$ の\underline{部分集合の族 $\mathcal{O} \subset 2^X$ } が次の条件をすべて満たすとき、集合 $X$ の位相であるという。
+
+\begin{enumerate}
+    \item $\emptyset \in \mathcal{O}, X \in \mathcal{O}$
+    \item $O_{1}, O_{2}, \cdot O_{n} \in \mathcal{O}$ のとき、$\bigcap_{k=1}^{n} O_{k} \in \mathcal{O}$
+    \item $\{ O_{\lambda} \}_{\lambda \in \Lambda} \in \mathcal{O}$ とするとき、$\bigcup_{\lambda \in \Lambda} O_{\lambda} \in \mathcal{O}$
+\end{enumerate}
+
+位相 $\mathcal{O}$ が備わった集合 $X$ (あるいは$(X, \mathcal{O})$) を位相空間という\footnote{位相とは、元の括り方の最小単位を決めるもの、といえる。}。
+\end{def.}
+
+\begin{example}
+    空でない集合 $X$ に対し、$\mathcal{O} = \{ \emptyset , X \}$ と定めると、$\mathcal{O}$ は位相空間となる。これを密着位相といい、$(X, \mathcal{O})$ を密着空間という。
+\end{example}
+
+\begin{example}
+    空でない集合 $X$ に対し、$\mathcal{O} = 2^{X}$ と定めると、$\mathcal{O}$ は位相空間となる。これを離散位相といい、$(X, \mathcal{O})$ を離散空間という。
+\end{example}
+
+\section{多様体}
+
+\section{Lie 群と Lie 代数}
+\subsection{Lie 群}
+\begin{def.}
+Lie 群とは群構造を持つ、可微分多様体である\footnote{多様体は点の集まりである(に過ぎない)。2点の演算が他の点を表す(ように定める)。}。このとき、Lie 代数は、その単位元の接空間に、Lie 括弧という演算が備わった(ベクトル空間)と定義される。
+\end{def.}
+
+\begin{example}
+有限次元実ベクトル空間 $V$ に対して、$V$ の正則線形変換の全体 $GL(V)$ は Lie 群になる。$GL(V)$ を一般線形群とよぶ。
+\end{example}
+
+\begin{example}
+$\mathbf{V} = \sum_{i} V^{i} \frac{\partial}{\partial x^{i}}$ を $n$ 次元ユークリッド空間 $\mathbb{R}^{n}$ 上のベクトル場とする。$\mathbb{R}^{n}$ 上の1点 $p$ を考えて、$\mathbf{l} (0) = p$ であるような $\mathbf{V}$ の積分曲線 $\mathbf{l}: \mathbb{R} \to \mathbb{R}^n$ を考える。すなわち、$\mathbf{l}$ は微分方程式
+\begin{equation}
+    \frac{d \mathbf{l}}{dt} = \mathbf{V} ( \mathbf{l} (t))
+\end{equation}
+の $\mathbf{l} (0) = p$ なる解であるとする。○○。
+\end{example}
+
+1径数変換群の写像
+
+
+\subsection{Lie 代数}
+Lie 代数(あるいは Lie 環)というのは空間のことである。空間とは構造を持つ集合のことであり、ここでは、Lie 代数は演算$[,]$を伴った集合と理解される。
+\subsubsection{定義}
+\footnote{代数的定義：Lie 代数は、ある体 $\mathbb{F}$ 上のベクトル空間 $\mathfrak{g}$ であり、Lie ブラケットと呼ばれる、次の公理(双線形性、交代性、ヤコビ恒等式)を満たす二項演算 $[\cdot, \cdot]: \mathfrak{g} \times {g} \to {g}$ が与えられている場合をいう。}
+簡単のため、線形空間(=有限次元実線形空間)に絞る。$\mathfrak{g}$ を線形空間とし、$[\ , \ ]: \mathfrak{g} \times \mathfrak{g} \to \mathfrak{g}$ を $\mathfrak{g}$ 上の積とする。このとき、組 $(\mathfrak{g},[,])$ が Lie 代数とは、次が成り立つことである。
+
+積 $[\ , \ ]$ は双線形性
+$[X,Y] = -[Y,X] (\forall X,Y \in \mathfrak{g})$
+$[X,[Y,Z]] + [Y,[Z,X]] + [Z,[X,Y]] = 0 (\forall X,Y,Z \in \mathfrak{g})$
+
+あるいは幾何学的定義：
+
+\subsection{表現}
+\begin{def.}
+    $G$ を Lie 群、$\mathfrak{g}$ をそれに付随する Lie 代数($G$ の単位元における接空間)とする。$g \in G$ として、$h \in G$ に対して$\phi_g : G \to G, \phi_g : h \mapsto ghg^{-1}$ を $G$ の内部自己同型写像といい、さらに単位元における微分 $d(\phi_g)_e=: Ad_g : \mathfrak{g} \to \mathfrak{g}$ によって付随する Lie 代数の同型写像が得られる。
+    
+    $Ad_g$ は $\mathfrak{g}$ の線形写像になっていて、準同型
+    \begin{equation}
+        Ad:G \to GL(\mathfrak{g}), \ g \mapsto Ad_g
+    \end{equation}
+    を "Lie 群"の随伴表現という。Lie 群の Lie 環上への随伴表現とは、Lie 群の元を Lie 環のある種の線形変換として表したものといえる。
+\end{def.}
+
+\begin{def.}
+    $\mathfrak{g}$ を Lie 代数とする。$x \in \mathfrak{g}$ に対し、$ad_x :\mathfrak{g} \to \mathfrak{g}$ を
+    \begin{equation}
+        ad_x (y) = [x,y]
+    \end{equation}
+    によって定める。このとき$ad_x$は線形変換であり、Lie 代数からベクトル空間へ準同型
+    \begin{equation}
+        ad: \mathfrak{g} \to \mathfrak{gl}(\mathfrak{g}), x \mapsto ad_x
+    \end{equation}
+    を Lie 代数 $\mathfrak{g}$ の随伴表現という。これは Lie 群の随伴表現の微分である。
+\end{def.}
+
+
+説明：Lie 代数とは、Lie 群の単位元における接空間であったが、ここで線形写像 $\mathfrak{g} \to \mathfrak{g}$ を考えてみよう。この線形変換の集合を $\mathfrak{gl}$ とする。表現とは、$\mathfrak{g}$ から $\mathfrak{gl}$ への写像である。
+
+\if0
+リー代数における積を次のように表してみる。
+\begin{equation}
+    [X_a, X_b] = i f_{ab}^c X_c
+\end{equation}
+ここで、$i$ は虚数単位で、$[X_a, X_b] = X_a X_b - X_b X_a$ とする\footnote{一般線形 Lie 代数}。Lie 代数の演算を、具体的に行列で表すことができる。この行列化を「表現(representaion)」という。その中でも特に、ここでは、Poisson括弧に関する論文に現れる、随伴行列 $\rho (X_{a})_{b}^{c} = -i f_{ab}^{c}$ というものを考える。
+\fi
+
+\subsection{(余)随伴軌道}
+
+\begin{def.}
+群 $G$ の空間 $X$ への作用とは、$G$ の元 $g$ と $X$ の元 $p$ に対して、$X$ の元 $gp$ を対応させる\underline{写像}であって、次の性質を満たすものをいう。($g_1, g_2 \in G$、$e$ は $G$ の単位元、$p\in X$)
+\begin{align}
+    (g_{1}, g_{2}) p &= g_{1} (g_{2} p) \\
+    ep &= p
+\end{align}
+これは一般的な作用の定義であるので、次で Lie 代数の言葉により定義する。
+\end{def.}
+
+\begin{def.}
+$M$ を $C^{\infty}$ 級多様体、$G$ を Lie群とする。$C^{\infty}$ 級写像 $G \times M \to M, \ (g,p) \mapsto gp$ が次の条件を満たすとき、$G$ は $M$ に左から作用するという。($g_1, g_2 \in G$、$e$ は $G$ の単位元、$p\in X$)
+\begin{align}
+    (g_{1}, g_{2}) p &= g_{1} (g_{2} p) \\
+    ep &= p
+\end{align}
+\end{def.}
+
+\begin{def.}
+Lie 群 $G$ が多様体 $M$ に右から作用しているとする。このとき、点 $p \in M$ に対して、
+\begin{equation}
+    pG \coloneq \{ pg : g \in G \}
+\end{equation}
+を点 $p$ の軌道とよぶ。
+\end{def.}
+
+\begin{example}
+半径1の円周
+\begin{equation}
+    M = S^1 = \{ (x,y) \subset \mathbb{R}^{2} | x^2 + y^2 = 1 \}
+\end{equation}
+を考える。これは1次元多様体である。また、Lie 群 $G$ として2次元回転行列の集合(2次特殊直交群)
+\begin{equation}
+    G = SO(2)
+\end{equation}
+を考える。その元は
+\begin{equation}
+    g(\theta) = 
+    \begin{pmatrix}
+        \cos \theta & - \sin \theta \\
+        \sin \theta & \cos \theta
+    \end{pmatrix}
+\end{equation}
+である。この円周上のある点$p = (1,0)$に対して、右作用を考えると、
+\begin{align}
+    pg(\theta) &= (1 \ 0) 
+    \begin{pmatrix}
+        \cos \theta & - \sin \theta \\
+        \sin \theta & \cos \theta
+    \end{pmatrix} \notag \\
+    &= ( \cos \theta \ -\sin \theta)
+\end{align}
+となる。Lie 群のすべての元、すなわち $\theta$ を $0$ から $2 \pi$ まで変化させれば、半径1の円周という\underline{軌道}を得る\footnote{$\theta$ の取り方を $[0, \pi/2]$ とすれば、$(1 \ 0)$ から $(0 \ 1)$ の弧となる。つまり、Lie 群の取り方により、限定的な軌道が与えられる。}。
+\end{example}
+
+\begin{def.}
+    Lie 群 $G$ が $C^{\infty}$ 級多様体 $M$ に右から作用しているとする。任意の $X \in \mathfrak{g}$ に対して、曲線 $c \colon (-\epsilon, \epsilon) \to G$ を $c(0) = e, \dot{c} (0) = X$ を満たすようにとり、$M$ 上のベクトル場 $X^{\#} = \{ X_{p}^{\#} \}_{p \in M}$ を
+    \begin{equation}
+        X_{p}^{\#} \coloneq \frac{d}{dt} \Big|_{t=0} pc(t) \in T_{p} M
+    \end{equation}
+    と定める。$X^{\#}$ を基本ベクトル場とよぶ\footnote{後述の固定化部分群により、基本ベクトル場は一意に定まらない。これは、KKS形式の一意性に関わる。}。
+\end{def.}
+
+\begin{def.}
+写像 $G \times \mathfrak{g} \to \mathfrak{g}, (g,X) \mapsto Ad_g X$ は $G$ の $\mathfrak{g}$ への左作用となっており、これを $G$ の随伴作用とよぶ。
+\end{def.}
+
+\begin{remark}
+一般に、任意の $X \in \mathfrak{g}$ に対して、曲線 $c \colon (-\epsilon, \epsilon) \to G$ が $c(0) = e, \dot{c} (0) = X$ を満たすとき、$Y \in \mathfrak{g}$ に対して、
+\begin{equation}
+    \frac{d}{dt} \Big|_t=0 Ad_{c(t)} Y = [X, Y]
+\end{equation}
+が成り立つ。。。。。。
+\end{remark}
+
+$\mathfrak{g}^{*}$ を $\mathfrak{g}$ の双対空間として、写像 $\langle \cdot , \cdot \rangle : \mathfrak{g}^{*} \times \mathfrak{g} \to \mathbb{R}$ を $\langle \mathfrak{\xi}, X \rangle \coloneq \xi(X)$ とする。
+
+\begin{def.}
+$G$ の $\mathfrak{g}^{*}$ への右作用 $\mathfrak{g}^{*} \times G \to \mathfrak{g}^{*}, \ (\xi, g) \mapsto \xi g$ を
+\begin{equation}
+    \langle \xi g, X \rangle \coloneq \langle \xi, Ad_g X \rangle
+\end{equation}
+により定める。この作用を $G$ の余随伴作用とよぶ。$\xi g$ はしばしば、記号 $Ad_{g}^{*} \xi$ を用いる。
+\end{def.}
+
+\begin{remark}
+少し話が複雑になってきたので、一度丁寧に日本語で噛み砕いておこう。まず、写像 $\langle \cdot , \cdot \rangle$ を定義したのであった。これは、ペアリングとよばれる。あるいは、より一般に内部積とよばれる。内部積は、$k$ 次微分形式に対して、ベクトル場 $X$ を作用させて、$(k-1)$ 次微分形式を得る操作であった。このうち、$1$ 次微分形式に対して、スカラー($0$ 次形式)を得るものを特に、ペアリングという。少し簡単な例を見てみよう。$1$次微分形式 $\xi= dx^{1} + dx^{2}$ に対して、ベクトル場 $X = \frac{\partial}{\partial x^{1}} + 3 \frac{\partial}{\partial x^2}$ の内部積(あるいはペアリング)は、
+\begin{equation}
+    i_{\frac{\partial}{\partial x^{1}} + 3 \frac{\partial}{\partial x^2}} (dx^{1} + dx^{2}) = 4
+\end{equation}
+となる。これについて、微分形式を写像とみて、ベクトル場を引数としたものが、$\langle \xi, X \rangle \coloneq \xi (X)$ である。これを余随伴作用に拡大したものが、$\langle \xi g, X \rangle \coloneq \langle \xi, Ad_g X \rangle$ である。これは、双対空間上の点(あるいは元) $\xi$ に対して、それを Lie 群の元 $g \in G$ によって構成した軌道を考える\footnote{つまり $g$ は連続した複数の値を取ってよい。またこの時点では軌道を定めることができない。余随伴作用の定義によって、余随伴軌道は得られる。}。そのような各点 $\xi g$ と $X$ の内部積(ペアリング)を、ベクトル場 $X$ の $g$ による左作用(これを随伴作用といった。)を引数とした、$\xi$ との内部積に対応させる(あるいはそれを満たすような $\xi g$ を定義している)。
+\end{remark}
+
+\begin{def.}
+$\xi \in \mathfrak{g}^{*}$ に対して、余随伴作用の軌道 $\mathcal{O}_{\xi} \coloneq \{ \xi g \colon g \in G \}$ を余随伴軌道とよぶ。
+\end{def.}
+
+\begin{def.}
+Lie 群 $G$ が多様体 $M$ に右から作用しているとする。このとき、点 $p \in M$ に対して、
+\begin{equation}
+    G_{p} \coloneq \{ g \in G \colon pg = p \}
+\end{equation}
+を点 $p \in M$ の固定化部分群とよぶ。また任意の点 $p \in M$ に対して、$G_{p} = \{ e \}$ となるとき、$G$ は $M$ に自由に作用するという。
+\end{def.}
+
+\begin{remark}
+余随伴軌道 $\mathcal{O}_{\xi} \subset \mathfrak{g}^{*}$ は $\mathfrak{g}^{*}$ の部分多様体で、$G_{\xi}$ を $\xi$ の固定化部分群とすると、$\mathcal{O}_{\xi}$ は $G_{\xi} \backslash G$ と微分同相である。また、点 $p \in \mathcal{O}_{\xi}$ における接ベクトル $v \in T_{p} \mathcal{O}_{\xi}$ に対して、ある $X \in \mathfrak{g}$ が存在して、$v = X_{p}^{\#}$ となる。ただし、一般に $X$ は一意的ではなく、点 $p \in \mathfrak{g}^{*}$ の固定化部分群 $G_{p}$ の Lie 環の分だけ不定性が残る\footnote{固定化部分群とは、Lie 群 $G$ の元のうち、点 $p$ に作用させても $p$ を動かさないものの集合。固定化部分群の Lie 代数の元 $Z \in \mathfrak{g}_{p}$ は、点 $p$ において零ベクトルを生成する ($Z_{p}^{\#} =0$)。すなわち、$X' \coloneq X +Z$ において、${X'}_{p}^{\#} = X_{p}^{\#}$ となる。}。
+\end{remark}
+
+\begin{def.}
+$\mathcal{O}_{\xi}$ 上の2次微分形式 $\omega$ を、点 $p \in \mathcal{O}_{\xi}$ と $u = X_{p}^{\#}, v = Y_{p}^{\#} \in T_{p} \mathcal{O}_{\xi}$ に対して、
+\begin{equation}
+    \omega_{p} (u,v) \coloneq \langle p, [X,Y] \rangle
+\end{equation}
+と定める\footnote{ここで、明らかに $\xi = p$ なので、$p \in \mathcal{O}_{p}$ としてもよい。}。この $\omega$ を余随伴軌道上の Kirillov-Konstant-Souriau 形式とよぶ。
+\end{def.}
+
+\begin{lemma}\label{lem_kks1}
+$X_{p}^{\#} = {X'}_{p}^{\#}, Y_{p}^{\#} = {Y'}_{p}^{\#}$ ならば、$\omega_{p} (X_{p}^{\#}, Y_{p}^{\#}) = \omega_{p} ({X'}_{p}^{\#}, {Y'}_{p}^{\#})$ である。この補題により、KKS形式は、$X,Y$ の選び方に依らず定まる\footnote{この補題を導入する理由は、点 $p$ における同じ接ベクトル $v$ に対して、固定化部分群の Lie 代数に由来する不定性により、複数の Lie 代数の元が対応し得るためである。この補題は、どの Lie 代数の元を選んでも、点 $p$ における接ベクトルが同じであるならば、KKS形式は一意に定まる、ということを示している。}。
+\end{lemma}
+
+\begin{proof}
+始めに、$Y=Y'$ とする。曲線$c \colon (-\epsilon, \epsilon) \to G, c' \colon (-\epsilon, \epsilon) \to G$ をそれぞれ、$c(0) = e, \dot{c} (0) = X, c'(0) =e, \dot{c}' (0) = X'$ とすると、
+\begin{align}
+    \omega_p (X_{p}^{\#}, Y_{p}^{\#}) 
+    &= \langle p, [X,Y] \rangle \notag \\
+    &= \frac{d}{dt} \Big|_{t=0} \langle p, Ad_{c(t)} Y \rangle \notag \\
+    &= \frac{d}{dt} \Big|_{t=0} \langle pc(t), Y \rangle \notag \\
+    &= \langle X_{p}^{\#}, Y \rangle \notag \\
+    &= \langle {X'}_{p}^{\#}, Y \rangle \notag \\
+    &= \cdots = \omega_p ({X'}_{p}^{\#}, {Y'}_{p}^{\#})
+\end{align}
+となり、$\omega_{p} (X_{p}^{\#}, Y_{p}^{\#})$ は $X$ の選び方に依らない。したがって、○○○○。
+\end{proof}
+
+\begin{lemma}
+$\omega$ は非退化である\footnote{非退化とは、すべての $y \in V$ に対して、$f(x,y) = 0$ であれば、$x=0$ となることであった(有限次元)。}。
+\end{lemma}
+
+\begin{proof}
+$u=X_{p}^{\#}$ が任意の $v=Y_{p}^{\#}$ に対して、$\omega_{p} (u,v) = 0$ とすると、Lem. \ref{lem_kks1} の証明と同様に、
+\begin{equation}
+    \omega_{p} (u,v) = \omega_{p} (X_{p}^{\#}, Y_{p}^{\#}) = \langle p, [X,Y] \rangle = \langle X_{p}^{\#}, Y \rangle = 0
+\end{equation}
+が任意の $Y \in \mathfrak{g}$ に対して成り立つので、$X_{p}^{\#}$ となり、したがって、$u=0$ で $\omega$ は非退化となる。
+\end{proof}
+
+\begin{lemma}
+$d \omega = 0$
+\end{lemma}
+
+\begin{proof}
+$X \in \mathfrak{g}$ に対して、曲線 $c \colon (-\epsilon, \epsilon) \to G$ を $c(0)=e, \dot{c} (0) =X$ とする。点 $x \in \mathcal{O}_{\xi}$ と $Y,Z \in \mathfrak{g}$ に対して $\omega_{x} (Y^{\#}, Z^{\#}) = \langle x, [Y,Z] \rangle$ であることに注意すると、点 $p \in \mathfrak{O}_{\xi}$ において 
+\begin{align}
+    X_{p}^{\#} (\omega (Y^{\#}, Z^{\#})) &= X_{p}^{\#} \langle x, [Y, Z] \rangle \\
+    &= \cdots
+\end{align}
+\end{proof}
+
+\subsection{Symplectic Manifold}
+Symplectic 多様体において、曲率は存在しない。
+
+%ルンゲクッタ quadratic invariant, クーパー条件
+
+\clearpage
+
+\section{論理プログラミング}
+\subsection{Prolog}
+我々が普段使うプログラムではアルゴリズムを書く。しかし、論理プログラムの代表である Prolog では、アルゴリズムを書かない。その代わり、"ある問題に対する答えの定義を並べていき、最後に「xxの条件を満たすyyは?」とプログラムに質問し、解を得る"。
+
+論理プログラミングは、「ロジック(論理/事実)+コントロール(制御/ルール)」で構成される。
+
+まずは簡単な例を見てみよう。
+
+\subsubsection{事実}
+「玉ねぎは野菜である」とは、\verb|food_category(onion, vegetable).| と書ける。
+
+\subsubsection{ルール}
+「指定された2つの食べ物が共に野菜であり、かつ異なる種類であれば、それらは野菜サラダである。」は、
+
+\begin{verbatim}
+vegetable_salad(X, Y) :- food_category(X, vegetable), food_category(Y, vegetable), X \== Y.| 
+\end{verbatim} \\
+と書ける。ここで、\verb| X\==Y | とは、右辺と左辺が等しくないということである。
+
+\subsubsection{コード全文}
+\begin{verbatim}
+food_category(onion, vegetable).
+food_category(carrot, vegetable).
+vegetable_salad(X, Y) :- food_category(X, vegetable), food_category(Y, vegetable), X \== Y.
+\end{verbatim}
+
+\subsubsection{質問(実行)}
+\begin{itemize}
+    \item \verb|food_category(onion, vegetable).| と実行すると、"true" と返ってくる。
+    \item \verb|vegetable_salad(onion, carrot).| と実行すると、"true" と返ってくる。
+    \item \verb|vegetable_salad(onion, tomato).| と実行すると、"false" と返ってくる。
+\end{itemize}
+
+\subsubsection{ユニフィケーション}
+ある関係を満たす項を探索(解の補完)することをユニフィケーションという。次のコード
+\begin{verbatim}
+food_category(onion, vegetable).
+food_category(carrot, vegetable).
+food_category(apple, fruit).
+vegetable_salad(X, Y) :- food_category(X, vegetable), food_category(Y, vegetable),  X \== Y.
+\end{verbatim}
+に対して、
+\begin{verbatim}
+food_category(Food, vegetable). 
+\end{verbatim}
+とすると、"Food = onion"、その次に、"Food = carrot" と答えが返ってくる。
+
+あるいは、
+\begin{verbatim}
+vegetable_salad(Food1, Food2).
+\end{verbatim}
+に対して、"Food1 = onion, Food2 = carrot"、その次に、"Food1 = carrot, Food2 = onion" と返ってくる。
+
+\subsection{魔法陣}
+
+\section{Lean}
+Lean は定理証明支援系と呼ばれるプログラミング言語である。2026年12月現在、世間を賑わせている AI による Rieman 予想の証明は、それらがコンパイル可能な Lean コードと共に書かれていることで、証明の信憑性が高い。Lean の概要を説明しても分かりにくいと考え、まずは、具体的なコードを見ていこう。
+
+\subsection{2+2=4}
+$2+2=4$ の証明をプログラミングで行うにはどうすればよいだろうか？通常の言語(fortran, python, julia, ...)や電卓で"計算"するなら、これはかなり素直である。しかし、Lean では自然数の定義に立ち返り、(陽的に)左辺=右辺となるような変形により、この等式を"証明"するのである。
+
+\subsubsection{定義}
+自然数は、0と、"次の"自然数を決める演算 \verb|succ| で定義される。この定義より、次の3つの補題(書き換え=rewrite)が定まる。
+\begin{lemma}
+    \verb|succ_eq_add_one|: $\textrm{succ} \ n = n + 1$.
+\end{lemma}
+\begin{lemma}
+    \verb|add_succ|: $a + \textrm{succ} \ b = \textrm{succ} \ ( a + b )$.
+\end{lemma}
+\begin{lemma}
+    \verb|add_zero|: $a + 0 = a$. 
+\end{lemma}
+
+\subsection{実行}
+ここで、字下げしてあるものが変形したい(変形前の)式、字上げされているものが、入力である。
+\begin{verbatim}
+    2 + 2 = 4
+nth_rewrite 2 [two_eq_succ_one]
+    2 + succ 1 = 4
+rw[add_succ]
+    succ (2 + 1) = 4
+rw[\l succ_eq_add_one 2]
+    succ (succ 2) = 4
+rw[four_eq_succ_three]
+    succ (succ 2) = succ 3
+rw[three_eq_succ_two]
+    succ (succ 2) = succ (succ 2)
+rfl
+\end{verbatim}
+最初の \verb|nth_rewrite| は、2つめの $2$ に対して、書き換えを行うという意味である。最後の \verb|rfl| とは右辺と左辺が等しいということを言っている。
+
+\clearpage
+
+% ### bibliography ###
+% ### note: using APS style ###
+\begin{thebibliography}{99}
+    \thispagestyle{fancy}
+    \bibitem{Buneman:1959}
+    O. Buneman, \textit{Physical Review} \textbf{115}, 503-517 (1959)
+    \bibitem{Dawson:1962}
+    J. Dawson, \textit{Physics of Fluids} \textbf{5}, 445-459 (1962)
+    \bibitem{Boris:1970}
+    J. Boris, in \textit{Proceeding of the Fourth Conference in Numerical Simulation of Plasmas} (Naval Research Laboratory, Washington DC, 1970), p. 3.
+    \bibitem{Yee:1966}
+    Kane S. Yee, \textit{IEEE Transactions on Antennas and Propagation} \textbf{14}, 302-307 (1966)
+    \bibitem{Qin:2013}
+    H. Qin, \textit{et al.}, \textit{Phys. of Plasmas} \textbf{20}, 084503 (2013)
+    \bibitem{Stoltz:2002}
+    P. H. Stoltz, \textit{et al.}, \textit{Phys. Rev. St Accel. Beams} \textbf{5}, 094001 (2002)
+    \bibitem{ad_math_meth}
+    Carl M. Bender, Steven A. Orszag, \textit{Advanced Mathematical Methods for Scientists and Engineers: Asymptotic Methods and Perturbation Theory} (Springer, New York, 1999)
+\end{thebibliography}
+
+\end{document}
