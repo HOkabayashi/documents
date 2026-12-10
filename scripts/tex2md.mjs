@@ -3,6 +3,7 @@
 // 先頭が _ のファイル（\input で読み込む部品など）は単独のページにしない。
 //
 // pandoc に渡す前に、LaTeX のソースを少しだけ整える（元の .tex ファイルは変更しない）：
+//   * \if0 … \fi で外してある部分を除く
 //   * \title がなければ titlepage の一番大きい文字（\Huge など）をタイトルにする
 //   * 番号付きの数式（equation, align, gather, multline）の各行に \label を補い、PDF と同じ番号を振れるようにする
 //   * \cite{...} を [1] のような番号にし、thebibliography を「参考文献」の節にする
@@ -104,8 +105,25 @@ function citations(src) {
   )
 }
 
+// \if0 … \fi と \iffalse … \fi（PDF に出さない部分）を除く。中の \if… \fi の入れ子も数える
+function dropIfFalse(src) {
+  const start = /\\if(?:0|false)\b/g
+  let m
+  while ((m = start.exec(src))) {
+    const re = /\\(if[a-zA-Z@]*|fi)\b/g
+    re.lastIndex = m.index + m[0].length
+    let depth = 1, t
+    while (depth > 0 && (t = re.exec(src))) depth += t[1] === 'fi' ? -1 : 1
+    const end = t ? t.index + t[0].length : src.length
+    src = src.slice(0, m.index) + src.slice(end)
+    start.lastIndex = m.index
+  }
+  return src
+}
+
 function prepare(src) {
   src = stripComments(src)
+  src = dropIfFalse(src)
   let title = null
   if (!/\\title\s*\{/.test(src)) title = titleFromTitlepage(src)
   src = src.replace(/\\begin\{titlepage\}[\s\S]*?\\end\{titlepage\}/, '')
